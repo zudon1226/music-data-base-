@@ -81,6 +81,8 @@ type RingtoneCreatorWorkspaceProps = {
     ringtonePreviewPlaying: boolean;
     /** Desktop Grid/List toggle from page; list uses shared DesktopMediaListRow. */
     layout?: "grid" | "list";
+    /** Platform owner predates in-app legal capture; server + client stay aligned. */
+    platformOwnerAccount?: boolean;
 };
 
 type WizardStep = 1 | 2 | 3 | 4 | 5;
@@ -112,6 +114,7 @@ export function RingtoneCreatorWorkspace({
     activeRingtonePreviewId,
     ringtonePreviewPlaying,
     layout = "grid",
+    platformOwnerAccount = false,
 }: RingtoneCreatorWorkspaceProps) {
     const { t } = useTranslation();
     const [isDesktop, setIsDesktop] = useState(false);
@@ -252,7 +255,7 @@ export function RingtoneCreatorWorkspace({
     };
 
     async function refreshCreatorUploadLegal() {
-        if (personalOnly) {
+        if (personalOnly || platformOwnerAccount) {
             setCreatorUploadLegalReady(true);
             return;
         }
@@ -476,11 +479,20 @@ export function RingtoneCreatorWorkspace({
                 ownershipConfirmed: true,
             });
             if (!prepared.ok) {
-                throw new Error(mapRingtoneUploadSourceError(
+                const mapped = mapRingtoneUploadSourceError(
                     prepared.body,
                     prepared.status,
                     t("ringtones.uploadFailed"),
-                ));
+                );
+                if (
+                    prepared.status === 403
+                    && (prepared.body.code === "CREATOR_UPLOAD_AGREEMENT_REQUIRED"
+                        || prepared.body.policyType === "creator_upload"
+                        || /Creator \/ Upload Agreement/i.test(mapped))
+                ) {
+                    setCreatorUploadLegalReady(false);
+                }
+                throw new Error(mapped);
             }
             const token = String(prepared.body.token || "");
             const storagePath = String(prepared.body.storagePath || "");
@@ -505,14 +517,16 @@ export function RingtoneCreatorWorkspace({
                 throw new Error(String(signed.body.error || t("ringtones.uploadFailed")));
             }
 
-            const objectUrl = URL.createObjectURL(file);
-            const audio = new Audio(objectUrl);
+            const probeUrl = String(signed.body.signedUrl || "");
+            if (!probeUrl) {
+                throw new Error(t("ringtones.uploadFailed"));
+            }
+            const audio = new Audio(probeUrl);
             await new Promise<void>((resolve, reject) => {
                 audio.onloadedmetadata = () => resolve();
                 audio.onerror = () => reject(new Error(t("ringtones.uploadFailed")));
             });
             const sourceDurationSeconds = Number(audio.duration) || 0;
-            URL.revokeObjectURL(objectUrl);
             if (sourceDurationSeconds < 15) {
                 setProcessState("failed");
                 setError(t("ringtones.sourceTooShort"));

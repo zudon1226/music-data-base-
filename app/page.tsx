@@ -21565,6 +21565,7 @@ function PageContent({
             personalOnly={ringtonePersonalOnly && !(canCreateRingtones || isPlatformOwnerEmail(activeUser?.email))}
             canAccessRingtoneStudio={canAccessRingtoneStudio || isPlatformOwnerEmail(activeUser?.email)}
             accessDenied={ringtoneCreatorAccessChecked && !(canAccessRingtoneStudio || isPlatformOwnerEmail(activeUser?.email))}
+            platformOwnerAccount={isPlatformOwnerEmail(activeUser?.email)}
             onPreviewRingtone={(request) => {
               if (activeRingtonePreview?.id === request.id && ringtonePreviewPlaying) {
                 stopRingtonePreviewPlayback();

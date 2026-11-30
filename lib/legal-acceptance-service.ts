@@ -10,7 +10,7 @@ import {
     assertSignupAccountTypeRegistrationAllowed,
     lockSignupAccountTypeAtRegistration,
 } from "@/lib/signup-account-type-trust";
-import { getErrorMessage, getSupabaseServerClient, isUuid } from "@/lib/server-supabase";
+import { getErrorMessage, getSupabaseServerClient, isPlatformOwnerUserId, isUuid } from "@/lib/server-supabase";
 
 const CREATOR_UPLOAD_POLICY: LegalPolicyType = "creator_upload";
 
@@ -128,6 +128,9 @@ export async function requireCurrentCreatorUploadAgreement(userId: string) {
             status: 401,
             error: "You must log in before uploading creator content.",
         };
+    }
+    if (await isPlatformOwnerUserId(userId)) {
+        return { ok: true as const };
     }
     const accepted = await hasAcceptedCurrentPolicy(userId, CREATOR_UPLOAD_POLICY);
     if (!accepted) {

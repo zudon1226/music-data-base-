@@ -26,6 +26,11 @@ record("client-legal-helpers", client.includes("recordCreatorUploadLegalAcceptan
     && client.includes("mapRingtoneUploadSourceError"));
 record("workspace-legal-panel", workspace.includes("CreatorUploadAgreementPanel"));
 record("mime-inference", read("lib/ringtone-source-mime.ts").includes("inferRingtoneSourceMimeType"));
+record("platform-owner-legal-bypass", read("lib/legal-acceptance-service.ts").includes("isPlatformOwnerUserId"));
+record("workspace-platform-owner-legal", workspace.includes("platformOwnerAccount"));
+record("duration-probe-signed-url", workspace.includes("signed.body.signedUrl") && !/createObjectURL\(file\)/.test(
+    workspace.slice(workspace.indexOf("handleSourceUpload"), workspace.indexOf("async function previewCurrentClip")),
+));
 
 const fails = results.filter((r) => !r.ok).length;
 process.exit(fails ? 1 : 0);
