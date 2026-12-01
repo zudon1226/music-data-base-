@@ -25,6 +25,7 @@ import { SignupLegalAcceptance, buildSignupLegalAcceptances } from "../component
 import {
     clearSupabaseAuthFragmentFromUrl,
     isSupabasePasswordRecoveryUrl,
+    resolveAuthEmailRedirectUrl,
     submitPasswordRecoveryRequest,
 } from "../lib/auth-password-recovery-flow";
 import {
@@ -17688,6 +17689,7 @@ function PageContent({
                     email,
                     password,
                     options: {
+                        emailRedirectTo: resolveAuthEmailRedirectUrl(),
                         data: buildSignupUserMetadata({
                             displayName: signupDisplayName,
                             requestedAccountType: signupAccountType,
