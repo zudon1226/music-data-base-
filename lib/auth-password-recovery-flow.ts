@@ -131,6 +131,9 @@ export function resolvePasswordRecoveryRedirectUrl(context?: PasswordRecoveryRed
     return "http://localhost:3000";
 }
 
+/** signUp `emailRedirectTo` — same host rules as password recovery. */
+export const resolveAuthEmailRedirectUrl = resolvePasswordRecoveryRedirectUrl;
+
 export async function submitPasswordRecoveryRequest(
     supabase: Pick<SupabaseClient, "auth">,
     email: string,
