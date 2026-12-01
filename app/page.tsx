@@ -27,6 +27,11 @@ import {
     isSupabasePasswordRecoveryUrl,
     submitPasswordRecoveryRequest,
 } from "../lib/auth-password-recovery-flow";
+import {
+    previewStagingForgotPasswordSubtitle,
+    previewStagingLoginHintForAuthError,
+    previewStagingPasswordRecoveryConfigError,
+} from "../lib/auth-preview-staging-notice";
 import { CREATOR_UPLOADS_LOCKED_MESSAGE, CREATOR_WITHDRAWAL_LOCKED_MESSAGE } from "../lib/billing/constants";
 import { CLIENT_PLAN_SUPPORT } from "../lib/billing/plan-entitlements";
 import { copyTextToClipboard } from "../lib/copy-text-to-clipboard";
@@ -17549,7 +17554,10 @@ function PageContent({
         try {
             const { error } = await submitPasswordRecoveryRequest(supabase, email);
             if (error) {
-                setAuthMessage(error.message);
+                setAuthMessage(
+                    previewStagingPasswordRecoveryConfigError(error.message)
+                    || error.message,
+                );
                 return;
             }
             setAuthMessage(t("auth.passwordResetEmailSent"));
@@ -17693,7 +17701,10 @@ function PageContent({
                 })
                 : await supabase.auth.signInWithPassword({ email, password });
             if (response.error) {
-                setAuthMessage(response.error.message);
+                setAuthMessage(
+                    previewStagingLoginHintForAuthError(response.error.message)
+                    || response.error.message,
+                );
                 return;
             }
             if (authMode === "signup" && !response.data.session) {
@@ -19777,7 +19788,7 @@ function PageContent({
                     ? t("auth.createAccount")
                     : t("auth.loginTitle")}</h1>
             <p>{authCredentialView === "forgot"
-                ? t("auth.forgotPasswordSubtitle")
+                ? previewStagingForgotPasswordSubtitle(t("auth.forgotPasswordSubtitle"))
                 : foundingBetaLocked && authMode === "signup" && !creatorSelfSignupEnabled
                     ? t("auth.foundingSignupSubtitle")
                     : (creatorSelfSignupEnabled && authMode === "signup"
