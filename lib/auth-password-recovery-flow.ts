@@ -16,7 +16,37 @@ export const SUPABASE_PASSWORD_RECOVERY_REDIRECT_ALLOWLIST = [
     "https://digitalmusicdatabase.com",
     "https://www.digitalmusicdatabase.com",
     "http://localhost:3000",
+    "http://localhost:3010",
 ] as const;
+
+/** Host suffixes that should use the live browser origin for recover redirectTo. */
+export const MDB_VERCEL_PREVIEW_HOST_SUFFIX = ".vercel.app";
+
+export function isVercelPreviewDeploymentOrigin(origin: string) {
+    try {
+        const host = new URL(origin).hostname.toLowerCase();
+        return host.endsWith(MDB_VERCEL_PREVIEW_HOST_SUFFIX) || host.endsWith(".vercel.dev");
+    }
+    catch {
+        return false;
+    }
+}
+
+/** Staging-parity dev ports that must recover back to the same local origin. */
+export function isStagingLocalPasswordRecoveryOrigin(origin: string) {
+    try {
+        const url = new URL(origin);
+        const host = url.hostname.toLowerCase();
+        if (host !== "localhost" && host !== "127.0.0.1") {
+            return false;
+        }
+        const port = url.port || (url.protocol === "https:" ? "443" : "80");
+        return port === "3000" || port === "3010";
+    }
+    catch {
+        return false;
+    }
+}
 
 export type PasswordRecoveryRedirectContext = {
     /** Synthetic browser origin for unit tests (e.g. https://www.digitalmusicdatabase.com). */
@@ -69,6 +99,8 @@ function readBrowserOrigin(context?: PasswordRecoveryRedirectContext) {
  * redirectTo for resetPasswordForEmail — must match a Supabase Auth redirect allowlist entry.
  * On Production www/apex hosts, prefer the live browser origin so recover uses the same host
  * the user is on (NEXT_PUBLIC_SITE_URL remains apex for SEO/server routes).
+ * On Vercel Preview hostnames, prefer the deployment origin so recovery tokens match the
+ * staging-linked browser client (Dashboard must allow the Preview URL).
  */
 export function resolvePasswordRecoveryRedirectUrl(context?: PasswordRecoveryRedirectContext) {
     const browserOrigin = readBrowserOrigin(context);
@@ -81,6 +113,9 @@ export function resolvePasswordRecoveryRedirectUrl(context?: PasswordRecoveryRed
         }
         catch {
             // fall through
+        }
+        if (isVercelPreviewDeploymentOrigin(browserOrigin) || isStagingLocalPasswordRecoveryOrigin(browserOrigin)) {
+            return browserOrigin;
         }
     }
 
