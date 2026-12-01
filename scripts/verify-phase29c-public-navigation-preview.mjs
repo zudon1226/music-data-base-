@@ -4,8 +4,10 @@
  * For Vercel Deployment Protection, run via: npx vercel curl $URL (manual) or disable protection for smoke window.
  */
 import process from "node:process";
+import { vercelPreviewRequest } from "./lib/vercel-preview-http.mjs";
 
 const base = (process.env.PREVIEW_BASE_URL || "").replace(/\/+$/, "");
+const useVercelCurl = ["1", "true", "yes"].includes(String(process.env.PREVIEW_USE_VERCEL_CURL || "").toLowerCase());
 const failures = [];
 
 if (!base) {
@@ -14,12 +16,21 @@ if (!base) {
 }
 
 async function get(path) {
+    if (useVercelCurl) {
+        const r = await vercelPreviewRequest(base, path);
+        const text = r.body && typeof r.body === "object" ? JSON.stringify(r.body) : String(r.text || "");
+        return { status: r.status, text };
+    }
     const response = await fetch(`${base}${path}`, { redirect: "follow" });
     const text = await response.text();
     return { status: response.status, text };
 }
 
 async function postJson(path, body) {
+    if (useVercelCurl) {
+        const r = await vercelPreviewRequest(base, path, { method: "POST", body });
+        return { status: r.status, json: r.body && typeof r.body === "object" ? r.body : {} };
+    }
     const response = await fetch(`${base}${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
