@@ -31,8 +31,16 @@ import {
 import {
     previewStagingForgotPasswordSubtitle,
     previewStagingLoginHintForAuthError,
+    previewStagingPasswordRecoveryAfterProtectionHint,
     previewStagingPasswordRecoveryConfigError,
 } from "../lib/auth-preview-staging-notice";
+import {
+    clearPasswordRecoveryPending,
+    isPasswordRecoveryEntryUrl,
+    markPasswordRecoveryPending,
+    restorePasswordRecoveryHashFromStorage,
+    stripPasswordRecoveryEntryQueryFromBrowserUrl,
+} from "../lib/auth-password-recovery-pending";
 import { CREATOR_UPLOADS_LOCKED_MESSAGE, CREATOR_WITHDRAWAL_LOCKED_MESSAGE } from "../lib/billing/constants";
 import { CLIENT_PLAN_SUPPORT } from "../lib/billing/plan-entitlements";
 import { copyTextToClipboard } from "../lib/copy-text-to-clipboard";
@@ -7009,8 +7017,22 @@ function PageContent({
         if (typeof window === "undefined") {
             return;
         }
+        restorePasswordRecoveryHashFromStorage();
+        if (isPasswordRecoveryEntryUrl()) {
+            markPasswordRecoveryPending();
+            setPublicEntryView("auth");
+            setAuthCredentialView("reset");
+            setAuthMode("login");
+            setAuthMessage("");
+        }
+    }, []);
+    useEffect(() => {
+        if (typeof window === "undefined") {
+            return;
+        }
         const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
             if (event === "PASSWORD_RECOVERY") {
+                markPasswordRecoveryPending();
                 setAuthCredentialView("reset");
                 setPublicEntryView("auth");
                 setAuthMessage("");
@@ -7020,6 +7042,21 @@ function PageContent({
             subscription.unsubscribe();
         };
     }, [supabase]);
+    useEffect(() => {
+        if (authLoading || !authReady) {
+            return;
+        }
+        if (authCredentialView !== "reset") {
+            return;
+        }
+        if (!isPasswordRecoveryEntryUrl() || authSession?.access_token) {
+            return;
+        }
+        const hint = previewStagingPasswordRecoveryAfterProtectionHint();
+        if (hint) {
+            setAuthMessage(hint);
+        }
+    }, [authLoading, authReady, authCredentialView, authSession?.access_token]);
     useEffect(() => {
         if (authLoading)
             return;
@@ -17612,6 +17649,8 @@ function PageContent({
                 return;
             }
             clearSupabaseAuthFragmentFromUrl();
+            clearPasswordRecoveryPending();
+            stripPasswordRecoveryEntryQueryFromBrowserUrl();
             await supabase.auth.signOut().catch(() => undefined);
             setAuthResetPassword("");
             setAuthResetPasswordConfirm("");

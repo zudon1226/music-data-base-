@@ -6,7 +6,12 @@
  */
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { resolveSupabaseAuthStorageKey, resolveSupabaseLoginUrl } from "./supabase-config";
+import {
+    MDB_SUPABASE_BROWSER_IDENTITY_PREVIEW_STAGING,
+    resolveSupabaseAuthStorageKey,
+    resolveSupabaseLoginUrl,
+} from "./supabase-config";
+import { restorePasswordRecoveryHashFromStorage } from "./auth-password-recovery-pending";
 import { createSupabaseAuthStorage } from "./supabase-auth-storage";
 
 const DESKTOP_BROWSER_CLIENT_KEY = "__mdb_desktop_supabase_client__";
@@ -47,6 +52,15 @@ function assertDirectSupabaseAuthUrl(supabaseUrl: string) {
     }
 }
 
+function previewStagingUsesPkceRecoveryFlow() {
+    const identity = (process.env.NEXT_PUBLIC_MDB_SUPABASE_BROWSER_IDENTITY || "").trim();
+    if (identity === MDB_SUPABASE_BROWSER_IDENTITY_PREVIEW_STAGING) {
+        return true;
+    }
+    const previewFlag = (process.env.NEXT_PUBLIC_MDB_PREVIEW_SUPABASE_ENABLED || "").trim().toLowerCase();
+    return previewFlag === "1" || previewFlag === "true";
+}
+
 function buildDesktopSupabaseClientOptions(anonKey: string, isBrowser: boolean) {
     return {
         auth: {
@@ -54,6 +68,7 @@ function buildDesktopSupabaseClientOptions(anonKey: string, isBrowser: boolean) 
             persistSession: isBrowser,
             autoRefreshToken: false,
             detectSessionInUrl: isBrowser,
+            flowType: isBrowser && previewStagingUsesPkceRecoveryFlow() ? "pkce" : "implicit",
         },
         global: {
             headers: {
@@ -73,8 +88,10 @@ export function createDesktopSupabaseAuthClient(): SupabaseClient {
     const anonKey = readBrowserSupabaseAnonKey();
 
     if (typeof window !== "undefined") {
+        restorePasswordRecoveryHashFromStorage();
         const scope = globalThis as DesktopBrowserClientGlobal;
         if (scope[DESKTOP_BROWSER_CLIENT_KEY]) {
+            restorePasswordRecoveryHashFromStorage();
             return scope[DESKTOP_BROWSER_CLIENT_KEY];
         }
         const client = createClient(

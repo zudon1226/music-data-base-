@@ -1,6 +1,10 @@
 /** Client helpers for Supabase password recovery (no service role). */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+    isPasswordRecoveryEntryUrl,
+    withPasswordRecoveryEntryQuery,
+} from "./auth-password-recovery-pending";
 
 /** Hostnames that may use the live browser origin as the recovery redirect. */
 export const MDB_CANONICAL_SITE_HOSTS = new Set([
@@ -61,15 +65,16 @@ export function isAllowedPasswordRecoveryRedirect(url: string) {
 }
 
 export function isSupabasePasswordRecoveryUrl() {
-    if (typeof window === "undefined") {
-        return false;
+    return isPasswordRecoveryEntryUrl();
+}
+
+/** redirectTo sent to GoTrue — includes Preview entry query when appropriate. */
+export function resolvePasswordRecoveryEmailRedirectUrl(context?: PasswordRecoveryRedirectContext) {
+    const origin = resolvePasswordRecoveryRedirectUrl(context);
+    if (isVercelPreviewDeploymentOrigin(origin)) {
+        return withPasswordRecoveryEntryQuery(origin);
     }
-    const hash = window.location.hash.replace(/^#/, "");
-    if (!hash) {
-        return false;
-    }
-    const params = new URLSearchParams(hash);
-    return params.get("type") === "recovery";
+    return origin;
 }
 
 export function clearSupabaseAuthFragmentFromUrl() {
@@ -101,10 +106,17 @@ function readBrowserOrigin(context?: PasswordRecoveryRedirectContext) {
  * the user is on (NEXT_PUBLIC_SITE_URL remains apex for SEO/server routes).
  * On Vercel Preview hostnames, prefer the deployment origin so recovery tokens match the
  * staging-linked browser client (Dashboard must allow the Preview URL).
+ *
+ * Staging Dashboard (project `jzlegcbotqfzevtczwhx`): Site URL must not stay `http://localhost:3000`
+ * for Preview testing, and the Reset Password template must link `{{ .ConfirmationURL }}` (not
+ * `{{ .SiteURL }}` alone) or the message will open localhost even when redirectTo is correct.
  */
 export function resolvePasswordRecoveryRedirectUrl(context?: PasswordRecoveryRedirectContext) {
     const browserOrigin = readBrowserOrigin(context);
     if (browserOrigin) {
+        if (isVercelPreviewDeploymentOrigin(browserOrigin)) {
+            return browserOrigin;
+        }
         try {
             const host = new URL(browserOrigin).hostname.toLowerCase();
             if (MDB_CANONICAL_SITE_HOSTS.has(host)) {
@@ -114,14 +126,20 @@ export function resolvePasswordRecoveryRedirectUrl(context?: PasswordRecoveryRed
         catch {
             // fall through
         }
-        if (isVercelPreviewDeploymentOrigin(browserOrigin) || isStagingLocalPasswordRecoveryOrigin(browserOrigin)) {
+        if (isStagingLocalPasswordRecoveryOrigin(browserOrigin)) {
             return browserOrigin;
         }
     }
 
     const configured = readConfiguredSiteUrl(context);
     if (configured) {
-        return configured;
+        const configuredIsLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configured);
+        const browserIsStagingLocal = Boolean(
+            browserOrigin && isStagingLocalPasswordRecoveryOrigin(browserOrigin),
+        );
+        if (!configuredIsLocalhost || browserIsStagingLocal) {
+            return configured;
+        }
     }
 
     if (browserOrigin) {
@@ -139,6 +157,6 @@ export async function submitPasswordRecoveryRequest(
     email: string,
     context?: PasswordRecoveryRedirectContext,
 ) {
-    const redirectTo = resolvePasswordRecoveryRedirectUrl(context);
+    const redirectTo = resolvePasswordRecoveryEmailRedirectUrl(context);
     return supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
 }

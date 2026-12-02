@@ -40,6 +40,16 @@ export function previewStagingForgotPasswordSubtitle(fallback: string) {
     );
 }
 
+export function previewStagingPasswordRecoveryAfterProtectionHint() {
+    if (!isPreviewStagingBrowserAuth()) {
+        return null;
+    }
+    return (
+        "After Vercel Preview login, open the reset link from your email again if you see a session error. "
+        + "Use the same browser you used for Forgot password."
+    );
+}
+
 export function previewStagingPasswordRecoveryConfigError(message: string) {
     const normalized = String(message || "").toLowerCase();
     if (!normalized.includes("redirect") || !isPreviewStagingBrowserAuth()) {

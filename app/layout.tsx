@@ -5,6 +5,7 @@ import type { Metadata, Viewport } from "next";
 import { RegisterPwaServiceWorker } from "../components/pwa/register-service-worker";
 import { MDB_PWA_BACKGROUND_COLOR, MDB_PWA_NAME, MDB_PWA_THEME_COLOR } from "../lib/pwa/mdb-pwa";
 import { MDB_AUTH_BOOT_CRITICAL_CSS } from "../lib/ui/mdb-auth-boot-css";
+import { PASSWORD_RECOVERY_BOOT_CAPTURE_SCRIPT } from "../lib/auth-password-recovery-pending";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim() || "http://localhost:3000";
 
@@ -57,6 +58,12 @@ export default function RootLayout({
     // viewport-fit=cover. SSR cannot know those pixel values; ignore that one
     // attribute mismatch. Insets remain on the live element after hydration.
     <html lang="en" suppressHydrationWarning>
+      <head>
+        <script
+          id="mdb-password-recovery-boot"
+          dangerouslySetInnerHTML={{ __html: PASSWORD_RECOVERY_BOOT_CAPTURE_SCRIPT }}
+        />
+      </head>
       <body>
         {/* Critical auth-boot CSS must be document-inline: hashed CSS chunks
             404/500 when next start is not restarted after npm run build. */}
