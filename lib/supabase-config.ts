@@ -1,5 +1,18 @@
-export const SUPABASE_PROJECT_REF = "aehuszoadgqtbkxsliyy";
-export const SUPABASE_PROJECT_URL = `https://${SUPABASE_PROJECT_REF}.supabase.co`;
+import {
+    SUPABASE_PROJECT_REF,
+    SUPABASE_PROJECT_URL,
+} from "./supabase-config-constants";
+export { SUPABASE_PROJECT_REF, SUPABASE_PROJECT_URL };
+import {
+    ISOLATED_SUPABASE_URL,
+    assertIsolatedSupabaseConfigParity,
+    assertIsolatedSupabaseKeyNotProduction,
+    isIsolatedSupabaseBrowserE2EEnabled,
+    isIsolatedSupabaseLoopbackDevelopmentEnabled,
+    isIsolatedSupabaseServerE2EEnabled,
+    readIsolatedPublicFlag,
+    readIsolatedServerFlag,
+} from "./supabase-runtime-target";
 
 /** Approved MDB Preview staging Supabase project (non-production). */
 export const PREVIEW_STAGING_SUPABASE_PROJECT_REF = "jzlegcbotqfzevtczwhx";
@@ -510,9 +523,32 @@ export function resolveSupabaseProjectSelection(): SupabaseProjectSelection {
     return resolveServerSupabaseProjectSelection();
 }
 
+function resolveActiveSupabaseProjectUrl(): string {
+    const inBrowser = isBrowserSupabaseRuntime();
+    if (inBrowser) {
+        if (isIsolatedSupabaseBrowserE2EEnabled()) {
+            return ISOLATED_SUPABASE_URL;
+        }
+    } else if (isIsolatedSupabaseServerE2EEnabled()) {
+        assertIsolatedSupabaseConfigParity();
+        return ISOLATED_SUPABASE_URL;
+    } else if (isIsolatedSupabaseLoopbackDevelopmentEnabled()) {
+        return ISOLATED_SUPABASE_URL;
+    }
+    return resolveSupabaseProjectSelection().projectUrl;
+}
+
+function isolatedSupabaseKeyGuardEnabled() {
+    if (isBrowserSupabaseRuntime()) {
+        return isIsolatedSupabaseBrowserE2EEnabled();
+    }
+    return isIsolatedSupabaseServerE2EEnabled() || isIsolatedSupabaseLoopbackDevelopmentEnabled();
+}
+
 /** Safe runtime identity for diagnostics (no secrets). */
 export function describeSupabaseRuntimeIdentity() {
     const selection = resolveSupabaseProjectSelection();
+    const inBrowser = isBrowserSupabaseRuntime();
     return {
         mode: selection.mode,
         projectRef: selection.projectRef,
@@ -526,8 +562,19 @@ export function describeSupabaseRuntimeIdentity() {
         })(),
         deploymentTier: readSupabaseDeploymentTier(),
         previewStagingFlagsComplete: previewStagingFlagsComplete(),
-        browserBuildIdentity: isBrowserSupabaseRuntime() ? readBrowserBuildIdentity() : null,
-        runtimeSurface: isBrowserSupabaseRuntime() ? "browser" as const : "server" as const,
+        browserBuildIdentity: inBrowser ? readBrowserBuildIdentity() : null,
+        runtimeSurface: inBrowser ? "browser" as const : "server" as const,
+        isolatedServerE2E: !inBrowser && isIsolatedSupabaseServerE2EEnabled(),
+        isolatedPublicFlag: readIsolatedPublicFlag(),
+        isolatedServerFlag: readIsolatedServerFlag(),
+        activeProjectUrlHost: (() => {
+            try {
+                return new URL(resolveActiveSupabaseProjectUrl()).hostname;
+            }
+            catch {
+                return "";
+            }
+        })(),
     };
 }
 
@@ -536,6 +583,10 @@ export function resolveSupabaseAuthStorageKey() {
 }
 
 export function resolveSupabaseStorageUploadUrl() {
+    const activeUrl = resolveActiveSupabaseProjectUrl();
+    if (activeUrl === ISOLATED_SUPABASE_URL) {
+        return ISOLATED_SUPABASE_URL;
+    }
     return resolveSupabaseProjectSelection().storageUploadOrigin;
 }
 
@@ -560,17 +611,20 @@ function assertValidatedApiKeyFormat(key: string, keyName: string) {
 
 /** Browser login client URL — selected Supabase project host, never the app/Vercel URL. */
 export function resolveSupabaseLoginUrl() {
-    return resolveSupabaseProjectSelection().projectUrl;
+    return resolveActiveSupabaseProjectUrl();
 }
 
 export function readSupabaseProjectUrl() {
-    return resolveSupabaseProjectSelection().projectUrl;
+    return resolveActiveSupabaseProjectUrl();
 }
 
 export function readSupabaseAnonKey() {
     const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || "";
     if (!anonKey) {
         throw new Error("NEXT_PUBLIC_SUPABASE_ANON_KEY is missing.");
+    }
+    if (isolatedSupabaseKeyGuardEnabled()) {
+        assertIsolatedSupabaseKeyNotProduction(anonKey, "NEXT_PUBLIC_SUPABASE_ANON_KEY");
     }
     assertValidatedApiKeyFormat(anonKey, "NEXT_PUBLIC_SUPABASE_ANON_KEY");
     const shapeError = describeSupabaseEnvValue("NEXT_PUBLIC_SUPABASE_ANON_KEY", anonKey);
@@ -624,6 +678,9 @@ export function readSupabaseServiceRoleKey() {
     const serviceRoleKey = stripEnvQuotes(process.env.SUPABASE_SERVICE_ROLE_KEY || "");
     if (!serviceRoleKey || serviceRoleKey === "your_service_role_key_here") {
         throw new Error("SUPABASE_SERVICE_ROLE_KEY is missing or still set to the placeholder value.");
+    }
+    if (isolatedSupabaseKeyGuardEnabled()) {
+        assertIsolatedSupabaseKeyNotProduction(serviceRoleKey, "SUPABASE_SERVICE_ROLE_KEY");
     }
     if (serviceRoleKey.startsWith("sb_secret_")) {
         assertValidatedApiKeyFormat(serviceRoleKey, "SUPABASE_SERVICE_ROLE_KEY");

@@ -1,5 +1,4 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { isAdminUserId } from "@/lib/admin-auth";
 import type {
     TestAccountCleanupActionResult,
     TestAccountDependencyPreview,
@@ -8,7 +7,17 @@ import type {
     TestAccountReviewRow,
     TestConfidenceLevel,
 } from "@/lib/test-account-cleanup";
-import { getErrorMessage, isPlatformOwnerEmail, PLATFORM_OWNER_EMAIL, safeSelect } from "@/lib/server-supabase";
+import {
+    emptyCleanupPreservation,
+    preservationRulesToVerify,
+    readDependencyCount,
+    type CleanupPreservationState,
+} from "@/lib/test-account-cleanup-dependencies";
+import { buildCleanupBlockReasons } from "@/lib/test-account-cleanup-protection";
+import { getErrorMessage, isPlatformOwnerEmail, isPlatformOwnerUserId, isUuid, PLATFORM_OWNER_EMAIL, safeSelect } from "@/lib/server-supabase";
+
+const CLEANUP_DELETE_DISABLED_REASON =
+    "Live account deletion is disabled in this build; use dry-run and manual auth cleanup only.";
 
 const TEST_EMAIL_PREFIXES = [
     "browser-probe-",
@@ -69,6 +78,8 @@ type FoundingRecord = {
     user_id: string;
     approval_status: string;
     founding_role: string;
+    invite_id?: string | null;
+    social_link?: string | null;
 };
 
 type LabelRecord = {
@@ -198,11 +209,74 @@ async function countRows(
         if (operator === "eq") query = query.eq(column, value);
     }
     const result = await query;
-    if (result.error) return 0;
-    return result.count || 0;
+    const read = readDependencyCount(result);
+    if (!read.verified) {
+        throw new Error(`Cleanup could not verify dependency count for ${table}`);
+    }
+    return read.count;
 }
 
-async function getActivityCounts(supabase: SupabaseClient, userId: string): Promise<ActivityCounts> {
+async function countPreservationDependencies(
+    supabase: SupabaseClient,
+    userId: string,
+): Promise<CleanupPreservationState> {
+    const state: CleanupPreservationState = emptyCleanupPreservation();
+
+    for (const rule of preservationRulesToVerify()) {
+        let query = supabase.from(rule.table).select("*", { count: "exact", head: true }).eq(rule.column, userId);
+        if (rule.statusColumn && rule.statuses?.length) {
+            query = query.in(rule.statusColumn, [...rule.statuses]);
+        }
+        const result = await query;
+        const read = readDependencyCount(result);
+        if (!read.verified) {
+            state.unverified.push(`${rule.table}.${rule.column}`);
+            continue;
+        }
+        state.counts[rule.id] = read.count;
+    }
+
+    const privateObjects = await countPrivateStorageObjects(supabase, userId);
+    if (privateObjects.unverified) {
+        state.unverified.push("storage.private_objects");
+    } else {
+        state.privateStorageObjects = privateObjects.count;
+    }
+
+    return state;
+}
+
+function mergePreservation(
+    primary: CleanupPreservationState,
+    extraUnverified: string[] = [],
+): CleanupPreservationState {
+    if (extraUnverified.length === 0) return primary;
+    return {
+        ...primary,
+        unverified: [...new Set([...primary.unverified, ...extraUnverified])],
+    };
+}
+
+async function getActivityCounts(
+    supabase: SupabaseClient,
+    userId: string,
+): Promise<{ counts: ActivityCounts; unverified: string[] }> {
+    const unverified: string[] = [];
+
+    async function counted(table: string, column: string, filters: Array<[string, "eq", string | number | boolean]>) {
+        let query = supabase.from(table).select("*", { count: "exact", head: true });
+        for (const [filterColumn, operator, value] of filters) {
+            if (operator === "eq") query = query.eq(filterColumn, value);
+        }
+        const result = await query;
+        const read = readDependencyCount(result);
+        if (!read.verified) {
+            unverified.push(`${table}.${column}`);
+            return 0;
+        }
+        return read.count;
+    }
+
     const [
         songsCount,
         videosCount,
@@ -213,23 +287,67 @@ async function getActivityCounts(supabase: SupabaseClient, userId: string): Prom
         preorderCreatorCount,
         payoutsCount,
     ] = await Promise.all([
-        countRows(supabase, "songs", [["user_id", "eq", userId]]),
-        countRows(supabase, "videos", [["user_id", "eq", userId]]),
-        countRows(supabase, "playlists", [["user_id", "eq", userId]]),
-        countRows(supabase, "artist_follows", [["user_id", "eq", userId]]),
-        countRows(supabase, "sales_cart_items", [["user_id", "eq", userId]]),
-        countRows(supabase, "marketplace_preorders", [["buyer_user_id", "eq", userId]]),
-        countRows(supabase, "marketplace_preorders", [["creator_user_id", "eq", userId]]),
-        countRows(supabase, "payouts", [["user_id", "eq", userId]]),
+        counted("songs", "user_id", [["user_id", "eq", userId]]),
+        counted("videos", "user_id", [["user_id", "eq", userId]]),
+        counted("playlists", "user_id", [["user_id", "eq", userId]]),
+        counted("artist_follows", "user_id", [["user_id", "eq", userId]]),
+        counted("sales_cart_items", "user_id", [["user_id", "eq", userId]]),
+        counted("marketplace_preorders", "buyer_user_id", [["buyer_user_id", "eq", userId]]),
+        counted("marketplace_preorders", "creator_user_id", [["creator_user_id", "eq", userId]]),
+        counted("payouts", "user_id", [["user_id", "eq", userId]]),
     ]);
 
     return {
-        uploadsCount: songsCount + videosCount,
-        playlistsCount,
-        followersCount: artistFollowsCount,
-        purchasesCount: salesCartCount + preorderBuyerCount + preorderCreatorCount,
-        payoutsCount,
+        counts: {
+            uploadsCount: songsCount + videosCount,
+            playlistsCount,
+            followersCount: artistFollowsCount,
+            purchasesCount: salesCartCount + preorderBuyerCount + preorderCreatorCount,
+            payoutsCount,
+        },
+        unverified,
     };
+}
+
+async function resolveCleanupAdminProtection(
+    supabase: SupabaseClient,
+    userId: string,
+    profile: ProfileRecord | undefined,
+): Promise<{ isAdminUser: boolean; unverified: boolean }> {
+    if (profile?.is_admin || profile?.account_type === "admin") {
+        return { isAdminUser: true, unverified: false };
+    }
+    if (!userId || !isUuid(userId)) {
+        return { isAdminUser: false, unverified: false };
+    }
+    if (await isPlatformOwnerUserId(userId)) {
+        return { isAdminUser: true, unverified: false };
+    }
+
+    const roleResult = await supabase
+        .from("user_roles")
+        .select("*", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .eq("role", "admin")
+        .eq("status", "active");
+    const roleRead = readDependencyCount(roleResult);
+    if (!roleRead.verified) {
+        return { isAdminUser: true, unverified: true };
+    }
+    if (roleRead.count > 0) {
+        return { isAdminUser: true, unverified: false };
+    }
+
+    const profileResult = await supabase
+        .from("profiles")
+        .select("*", { count: "exact", head: true })
+        .or(`id.eq.${userId},user_id.eq.${userId}`)
+        .or("is_admin.eq.true,account_type.eq.admin");
+    const profileRead = readDependencyCount(profileResult);
+    if (!profileRead.verified) {
+        return { isAdminUser: true, unverified: true };
+    }
+    return { isAdminUser: profileRead.count > 0, unverified: false };
 }
 
 async function loadAuthUsers(supabase: SupabaseClient, maxPages = 10) {
@@ -265,53 +383,24 @@ async function evaluateProtection(
     founding: FoundingRecord | undefined,
     manualLabel: TestAccountReviewLabel | null,
     counts: ActivityCounts,
+    preservation: CleanupPreservationState,
 ) {
-    const blockReasons: string[] = [];
+    const admin = await resolveCleanupAdminProtection(supabase, user.id, profile);
+    const mergedPreservation = mergePreservation(
+        preservation,
+        admin.unverified ? ["user_roles.user_id"] : [],
+    );
 
-    if (isPlatformOwnerEmail(user.email)) {
-        blockReasons.push("Platform owner account is permanently protected");
-    }
-    if (RECOGNIZED_REAL_USER_EMAILS.has(normalizeEmail(user.email))) {
-        blockReasons.push("Recognized real-user email is protected");
-    }
-    if (await isAdminUserId(user.id)) {
-        blockReasons.push("Admin account is protected");
-    }
-    if (profile?.is_admin || profile?.account_type === "admin") {
-        blockReasons.push("Profile is marked as admin");
-    }
-    if (founding?.approval_status === "approved") {
-        blockReasons.push("Approved founding artist/producer is protected");
-    }
-    if (manualLabel === "protected_real_user") {
-        blockReasons.push("Manually marked as protected real user");
-    }
-    if (counts.uploadsCount > 0) {
-        blockReasons.push(`Account owns ${counts.uploadsCount} upload(s)`);
-    }
-    if (counts.playlistsCount > 0) {
-        blockReasons.push(`Account owns ${counts.playlistsCount} playlist(s)`);
-    }
-    if (counts.followersCount > 0) {
-        blockReasons.push(`Account has ${counts.followersCount} follower/follow relationship(s)`);
-    }
-    if (counts.purchasesCount > 0) {
-        blockReasons.push(`Account has ${counts.purchasesCount} purchase/preorder record(s)`);
-    }
-    if (counts.payoutsCount > 0) {
-        blockReasons.push(`Account has ${counts.payoutsCount} payout record(s)`);
-    }
-
-    let protectedStatus = "Reviewable";
-    if (blockReasons.length > 0) protectedStatus = "Protected";
-    else if (manualLabel === "confirmed_test_account") protectedStatus = "Confirmed test account";
-    else if (manualLabel === "needs_review") protectedStatus = "Needs review";
-
-    return {
-        isProtected: blockReasons.length > 0,
-        blockReasons,
-        protectedStatus,
-    };
+    return buildCleanupBlockReasons({
+        isPlatformOwner: isPlatformOwnerEmail(user.email),
+        isRecognizedRealUser: RECOGNIZED_REAL_USER_EMAILS.has(normalizeEmail(user.email)),
+        isAdminUser: admin.isAdminUser,
+        profile,
+        founding: founding ?? null,
+        manualLabel,
+        counts,
+        preservation: mergedPreservation,
+    });
 }
 
 async function buildReviewRow(
@@ -321,11 +410,23 @@ async function buildReviewRow(
     founding: FoundingRecord | undefined,
     manualLabel: TestAccountReviewLabel | null,
 ): Promise<TestAccountReviewRow | null> {
-    const counts = await getActivityCounts(supabase, user.id);
-    const detection = buildDetection(user, manualLabel, counts);
+    const activity = await getActivityCounts(supabase, user.id);
+    const detection = buildDetection(user, manualLabel, activity.counts);
     if (!detection.flagged) return null;
 
-    const protection = await evaluateProtection(supabase, user, profile, founding, manualLabel, counts);
+    const preservation = mergePreservation(
+        await countPreservationDependencies(supabase, user.id),
+        activity.unverified,
+    );
+    const protection = await evaluateProtection(
+        supabase,
+        user,
+        profile,
+        founding,
+        manualLabel,
+        activity.counts,
+        preservation,
+    );
 
     return {
         userId: user.id,
@@ -336,9 +437,9 @@ async function buildReviewRow(
         lastSignInAt: user.lastSignInAt,
         role: profile?.account_type || founding?.founding_role || "listener",
         approvalStatus: founding?.approval_status || null,
-        uploadsCount: counts.uploadsCount,
-        playlistsCount: counts.playlistsCount,
-        followersCount: counts.followersCount,
+        uploadsCount: activity.counts.uploadsCount,
+        playlistsCount: activity.counts.playlistsCount,
+        followersCount: activity.counts.followersCount,
         testConfidence: detection.confidence,
         flagReasons: detection.reasons,
         protectedStatus: protection.protectedStatus,
@@ -351,7 +452,7 @@ async function buildReviewRow(
 export async function listTestAccountReviewAccounts(supabase: SupabaseClient): Promise<TestAccountReviewList> {
     const [profiles, foundingMembers, labels, authUsers] = await Promise.all([
         safeSelect<ProfileRecord>(supabase.from("profiles").select("id,user_id,display_name,account_type,is_admin")),
-        safeSelect<FoundingRecord>(supabase.from("founding_members").select("user_id,approval_status,founding_role")),
+        safeSelect<FoundingRecord>(supabase.from("founding_members").select("user_id,approval_status,founding_role,invite_id,social_link")),
         safeSelect<LabelRecord>(supabase.from("test_account_review_labels").select("user_id,label,notes")),
         loadAuthUsers(supabase),
     ]);
@@ -398,9 +499,12 @@ async function countPrivateStorageObjects(supabase: SupabaseClient, userId: stri
     let total = 0;
     for (const bucket of buckets) {
         const result = await supabase.storage.from(bucket).list(userId, { limit: 100 });
-        if (!result.error && result.data) total += result.data.length;
+        if (result.error) {
+            return { count: 0, unverified: true as const };
+        }
+        if (result.data) total += result.data.length;
     }
-    return total;
+    return { count: total, unverified: false as const };
 }
 
 export async function buildTestAccountDependencyPreview(
@@ -413,7 +517,7 @@ export async function buildTestAccountDependencyPreview(
     }
 
     const authUser = mapAuthUser(userResult.data.user, undefined);
-    const [profileRows, foundingMember, userRoles, playlists, songsOwned, videosOwned, albumsOwned, songLikes, videoLikes, artistFollows, librarySaves, queueItems, salesCartItems, marketplacePreordersBuyer, marketplacePreordersCreator, payouts, privateStorageObjects, foundingRow, labelRows] = await Promise.all([
+    const [profileRows, foundingMember, userRoles, playlists, songsOwned, videosOwned, albumsOwned, songLikes, videoLikes, artistFollows, librarySaves, queueItems, salesCartItems, marketplacePreordersBuyer, marketplacePreordersCreator, payouts, foundingRow, labelRows] = await Promise.all([
         countRows(supabase, "profiles", [["user_id", "eq", targetUserId]]),
         countRows(supabase, "founding_members", [["user_id", "eq", targetUserId]]),
         countRows(supabase, "user_roles", [["user_id", "eq", targetUserId]]),
@@ -430,20 +534,29 @@ export async function buildTestAccountDependencyPreview(
         countRows(supabase, "marketplace_preorders", [["buyer_user_id", "eq", targetUserId]]),
         countRows(supabase, "marketplace_preorders", [["creator_user_id", "eq", targetUserId]]),
         countRows(supabase, "payouts", [["user_id", "eq", targetUserId]]),
-        countPrivateStorageObjects(supabase, targetUserId),
-        safeSelect<FoundingRecord>(supabase.from("founding_members").select("user_id,approval_status,founding_role").eq("user_id", targetUserId).limit(1)),
+        safeSelect<FoundingRecord>(supabase.from("founding_members").select("user_id,approval_status,founding_role,invite_id,social_link").eq("user_id", targetUserId).limit(1)),
         safeSelect<LabelRecord>(supabase.from("test_account_review_labels").select("user_id,label,notes").eq("user_id", targetUserId).limit(1)),
     ]);
 
+    const storageScan = await countPrivateStorageObjects(supabase, targetUserId);
+    const privateStorageObjects = storageScan.unverified ? 0 : storageScan.count;
+
     const playlistIdRows = await safeSelect<{ id: string }>(supabase.from("playlists").select("id").eq("user_id", targetUserId));
     let playlistItems = 0;
+    const playlistUnverified: string[] = [];
     if (playlistIdRows.length > 0) {
         const ids = playlistIdRows.map((row) => row.id);
         const itemsResult = await supabase.from("playlist_items").select("*", { count: "exact", head: true }).in("playlist_id", ids);
-        playlistItems = itemsResult.error ? 0 : (itemsResult.count || 0);
+        const itemsRead = readDependencyCount(itemsResult);
+        if (!itemsRead.verified) {
+            playlistUnverified.push("playlist_items.playlist_id");
+        } else {
+            playlistItems = itemsRead.count;
+        }
     }
 
     const profile = await safeSelect<ProfileRecord>(supabase.from("profiles").select("id,user_id,display_name,account_type,is_admin").eq("user_id", targetUserId).limit(1));
+    const activity = await getActivityCounts(supabase, targetUserId);
     const counts: ActivityCounts = {
         uploadsCount: songsOwned + videosOwned,
         playlistsCount: playlists,
@@ -451,6 +564,11 @@ export async function buildTestAccountDependencyPreview(
         purchasesCount: salesCartItems + marketplacePreordersBuyer + marketplacePreordersCreator,
         payoutsCount: payouts,
     };
+    const preservation = mergePreservation(await countPreservationDependencies(supabase, authUser.id), [
+        ...activity.unverified,
+        ...playlistUnverified,
+        ...(storageScan.unverified ? ["storage.private_objects"] : []),
+    ]);
     const protection = await evaluateProtection(
         supabase,
         authUser,
@@ -458,6 +576,7 @@ export async function buildTestAccountDependencyPreview(
         foundingRow[0],
         labelRows[0]?.label || null,
         counts,
+        preservation,
     );
 
     const preview: TestAccountDependencyPreview = {
@@ -565,37 +684,34 @@ export async function deleteTestAccount(
         };
     }
 
-    try {
-        const deleteResult = await supabase.auth.admin.deleteUser(targetUserId);
-        if (deleteResult.error) {
-            throw deleteResult.error;
-        }
-        const logId = await writeCleanupLog(supabase, "delete", targetUserId, ownerUserId, "success", {
-            deletedAuthUserId: targetUserId,
-            preview,
-        });
-        return {
-            ok: true,
-            action: "delete",
-            targetUserId,
-            preview,
-            message: "Test account deleted successfully.",
-            logId,
-        };
-    }
-    catch (error) {
-        const logId = await writeCleanupLog(supabase, "delete", targetUserId, ownerUserId, "failed", {
-            error: getErrorMessage(error),
+    const revalidated = await buildTestAccountDependencyPreview(supabase, targetUserId);
+    if (!revalidated.safeToDelete) {
+        const logId = await writeCleanupLog(supabase, "delete", targetUserId, ownerUserId, "blocked", {
+            blockReasons: revalidated.blockReasons,
         });
         return {
             ok: false,
             action: "delete",
             targetUserId,
-            preview,
-            message: getErrorMessage(error),
+            preview: revalidated,
+            message: `Deletion blocked: ${revalidated.blockReasons.join("; ")}`,
             logId,
         };
     }
+
+    const logId = await writeCleanupLog(supabase, "delete", targetUserId, ownerUserId, "blocked", {
+        reason: CLEANUP_DELETE_DISABLED_REASON,
+        blockReasons: revalidated.blockReasons,
+        preview: revalidated,
+    });
+    return {
+        ok: false,
+        action: "delete",
+        targetUserId,
+        preview: revalidated,
+        message: CLEANUP_DELETE_DISABLED_REASON,
+        logId,
+    };
 }
 
 export async function setTestAccountReviewLabel(
@@ -647,9 +763,10 @@ export function getProtectedUserRules() {
     return [
         "Platform owner email is permanently protected",
         "Any admin account is protected",
-        "Approved founding artists/producers are protected",
+        "Approved invited founding artists and producers are protected",
         "Manually marked protected real users are protected",
         "Accounts with uploads, playlists, followers, purchases, or payouts are protected",
         "Deletion requires dry-run safety and explicit owner confirmation",
+        CLEANUP_DELETE_DISABLED_REASON,
     ];
 }
