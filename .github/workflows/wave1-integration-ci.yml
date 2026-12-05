@@ -1,0 +1,135 @@
+# Wave 1 integration CI.
+# Validates the integration branch only. Does not deploy, migrate, or call live services.
+name: Wave 1 integration CI
+
+"on":
+  push:
+    branches:
+      - integration/wave1-supabase-cleanup-20261203
+  pull_request:
+    branches:
+      - integration/wave1-supabase-cleanup-20261203
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wave1-integration-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node20-application-validation:
+    name: Node 20 application validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20.20.2"
+          cache: npm
+
+      - name: Refuse checked-in environment files
+        run: |
+          if [ -e .env ] || [ -e .env.local ] || [ -e .env.production ]; then
+            echo "CI refuses checked-in environment files."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Integration ESLint
+        run: |
+          npx eslint \
+            lib/supabase-config.ts \
+            lib/supabase-config-constants.ts \
+            lib/supabase-runtime-target.ts \
+            lib/test-account-cleanup-service.ts \
+            lib/test-account-cleanup-protection.ts \
+            lib/test-account-cleanup-dependencies.ts \
+            scripts/ts-test-import-loader.mjs \
+            scripts/rls-local-database-guard.mjs \
+            scripts/apply-approved-creator-upload-rls.mjs
+
+      - name: Production build with synthetic Supabase values
+        env:
+          # Invalid-signature JWTs from the local build example. They match the
+          # public project ref shape and cannot authenticate to Supabase.
+          NEXT_PUBLIC_SUPABASE_URL: https://aehuszoadgqtbkxsliyy.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZWYiOiJhZWh1c3pvYWRncXRia3hzbGl5eSIsInJvbGUiOiJhbm9uIiwiaXNzIjoic3VwYWJhc2UifQ.synthetic-signature
+          SUPABASE_SERVICE_ROLE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZWYiOiJhZWh1c3pvYWRncXRia3hzbGl5eSIsInJvbGUiOiJzZXJ2aWNlX3JvbGUiLCJpc3MiOiJzdXBhYmFzZSJ9.synthetic-signature
+          NEXT_PUBLIC_SITE_URL: http://localhost:3000
+        run: npm run build
+
+  node22-focused-tests:
+    name: Node 22 focused tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+          cache: npm
+
+      - name: Refuse checked-in environment files
+        run: |
+          if [ -e .env ] || [ -e .env.local ] || [ -e .env.production ]; then
+            echo "CI refuses checked-in environment files."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cleanup protection test
+        run: node --experimental-strip-types --import ./scripts/register-cleanup-protection-test.mjs lib/test-account-cleanup-protection.test.mjs
+
+      - name: Supabase preview and staging test
+        run: node --experimental-strip-types --import ./scripts/register-ts-test-loader.mjs lib/supabase-preview-staging.test.mjs
+
+      - name: RLS guard test
+        run: node scripts/rls-local-database-guard.test.mjs
+
+  beta-security-checks:
+    name: Beta and security checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20.20.2"
+          cache: npm
+
+      - name: Refuse checked-in environment files
+        run: |
+          if [ -e .env ] || [ -e .env.local ] || [ -e .env.production ]; then
+            echo "CI refuses checked-in environment files."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Public beta subscription lock
+        run: node scripts/verify-public-beta-subscription-lock.mjs
