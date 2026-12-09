@@ -3793,6 +3793,12 @@ function PageContent({
     const mainVideoRef = useRef<HTMLVideoElement | null>(null);
     const videoPreviewRef = useRef<HTMLElement | null>(null);
     const notificationWrapRef = useRef<HTMLDivElement | null>(null);
+    const sidekickHeaderLauncherRef = useRef<HTMLSpanElement | null>(null);
+    const [sidekickHeaderLauncherMount, setSidekickHeaderLauncherMount] = useState<HTMLElement | null>(null);
+    const assignSidekickHeaderLauncherRef = useCallback((node: HTMLSpanElement | null) => {
+        sidekickHeaderLauncherRef.current = node;
+        setSidekickHeaderLauncherMount(node);
+    }, []);
     const albumUploadUserRef = useRef<SupabaseUser | null>(null);
     const activeUploadKeysRef = useRef<Set<string>>(new Set());
     const uploadInProgressRef = useRef(false);
@@ -19992,6 +19998,14 @@ function PageContent({
               }}
             />
 
+            {user?.id && !isMobileCompact ? (
+            <span
+              ref={assignSidekickHeaderLauncherRef}
+              className="sidekick-header-launcher-slot"
+              data-sidekick-header-launcher="true"
+            />
+            ) : null}
+
             {shouldShowUploadControl(desktopNavAccess) ? (
             <button
               className="upload-btn topbar-mobile-control-btn"
@@ -23692,7 +23706,14 @@ function PageContent({
         />
       ) : null}
 
-      {user?.id ? <SidekickShell enabled fetchFn={desktopActionFetch} /> : null}
+      {user?.id ? (
+        <SidekickShell
+          enabled
+          fetchFn={desktopActionFetch}
+          useHeaderLauncherMount={!isMobileCompact}
+          headerLauncherMount={sidekickHeaderLauncherMount}
+        />
+      ) : null}
 
       {commentTarget && (<div className="modal-backdrop" role="presentation" onClick={() => setCommentTarget(null)}>
           <section className="comments-modal" aria-label={`${commentTarget.item.title} comments`} role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
@@ -34294,6 +34315,20 @@ function PageContent({
               margin: 0;
               transform: none;
               flex-shrink: 0;
+            }
+
+            .topbar-account-actions .sidekick-header-launcher-slot {
+              width: auto;
+              max-width: min(120px, 12vw);
+              min-width: 0;
+              flex: 0 1 auto;
+              overflow: hidden;
+            }
+
+            .topbar-account-actions .sidekick-launcher--header {
+              width: 100%;
+              min-width: 0;
+              max-width: 100%;
             }
 
             /* Portrait phone only: one 5-equal icon control row */
