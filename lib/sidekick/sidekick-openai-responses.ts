@@ -79,6 +79,7 @@ export async function requestSidekickOpenAIReply(
                 model: SIDEKICK_OPENAI_MODEL,
                 instructions: `${buildSidekickInstructions()}\n\n${SIDEKICK_SESSION_DIALOGUE_NOTE}`,
                 input: buildResponsesApiInputFromConversation(history, userMessage),
+                store: false,
             }),
         });
 
