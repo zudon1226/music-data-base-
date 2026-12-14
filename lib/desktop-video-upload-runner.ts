@@ -19,7 +19,7 @@ import {
     uploadDirectVideoStorageWithProgress,
     uploadSignedVideoStorageWithProgress,
 } from "./desktop-video-upload-transfer";
-import { buildVideoPublicStorageUrl } from "./supabase-storage-upload";
+import { buildPersistedVideoUrlForUpload } from "./supabase-storage-upload";
 
 const VIDEOS_STORAGE_BUCKET = "videos";
 const FILE_UPLOAD_PERCENT_RANGE: readonly [number, number] = [12, 84];
@@ -180,7 +180,7 @@ async function uploadVideoBytesWithProgress(
         );
         return {
             savedStoragePath,
-            publicUrl: buildVideoPublicStorageUrl(savedStoragePath),
+            publicUrl: buildPersistedVideoUrlForUpload(savedStoragePath),
             uploadMethod: prepareResult.uploadMethod || "signed",
         };
     }

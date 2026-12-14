@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { NextResponse } from "next/server";
 import { ACCESS_TOKEN_BODY_KEYS, getBearerToken, getSessionTokensFromRecord, REFRESH_TOKEN_BODY_KEYS, requireBearerOnlyMatchingUserId } from "@/lib/request-auth";
 import { requireCreatorUploadLegalAgreement } from "@/lib/legal-upload-gate";
-import { requireCreatorUploadAccess } from "@/lib/resolved-account-role";
+import { requireVideoUploadAccess } from "@/lib/resolved-account-role";
 import { canUserUpload, UPLOAD_LOCK_MESSAGE, areUploadsLocked, UPLOAD_LOCK_OWNER_EMAIL } from "@/lib/upload-lock";
 import { safeRandomUUID } from "@/lib/safe-random-uuid";
 import { getErrorMessage as sharedGetErrorMessage, getSupabaseLibraryClient, getSupabaseServerClient } from "@/lib/server-supabase";
@@ -17,6 +17,19 @@ import {
     inspectVideoBytesForUploadCompatibility,
     VIDEO_UPLOAD_INCOMPATIBLE_USER_MESSAGE,
 } from "@/lib/video-upload-compatibility";
+import {
+    buildUploadOperationIdentity,
+    findExistingVideoMetadataForUploadIdentity,
+    isPostgresUniqueViolation,
+    resolveOwnedMetadataIdempotentReplay,
+} from "@/lib/upload-metadata-idempotency";
+import { validateUserOwnedStoragePath } from "@/lib/upload-storage-path-guard";
+import { buildPersistedVideoUrlForUpload } from "@/lib/supabase-storage-upload";
+import {
+    isPermanentPublicVideoStorageUrl,
+    isPrivateVideosBucketPlaybackRequired,
+    persistedVideoUrlForPrivateBucket,
+} from "@/lib/video-private-bucket-policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -218,7 +231,7 @@ async function requireAuthenticatedUploadUser(
 
     const accessToken = getBearerToken(request);
     const email = await lookupUploadUserEmail(auth.userId, accessToken);
-    const creatorAccess = await requireCreatorUploadAccess(auth.userId, email);
+    const creatorAccess = await requireVideoUploadAccess(auth.userId, email);
     if (!creatorAccess.ok) {
         return uploadAuthFailure(creatorAccess.status, creatorAccess.error, stage, "creator-role-required", {
             claimedUserId,
@@ -336,8 +349,8 @@ function getVideoContentType(file: File, fallback = "video/mp4") {
     return fallback;
 }
 
-function getPublicVideoUrl(supabase: ReturnType<typeof getSupabaseLibraryClient>, storagePath: string) {
-    return supabase.storage.from(VIDEOS_BUCKET).getPublicUrl(storagePath).data.publicUrl || "";
+function getPersistedVideoUrlForUpload(_supabase: ReturnType<typeof getSupabaseLibraryClient>, storagePath: string) {
+    return buildPersistedVideoUrlForUpload(storagePath);
 }
 
 async function probePublicVideoUrl(publicUrl: string) {
@@ -362,14 +375,30 @@ async function verifyUploadedVideoObject(supabase: ReturnType<typeof getSupabase
     if (download.error) {
         throw new Error(`Uploaded video object could not be read from storage: ${getErrorMessage(download.error)}`);
     }
+    if (!download.data || download.data.size <= 0) {
+        throw new Error("Uploaded video object is empty in storage.");
+    }
+
     const probe = await probePublicVideoUrl(publicUrl);
-    if (!probe.ok || probe.status !== 200) {
-        throw new Error(`Uploaded video public URL did not return 200. HTTP ${probe.status}`);
+    if (probe.ok && probe.status === 200) {
+        if (!probe.contentType.toLowerCase().startsWith("video/")) {
+            throw new Error(`Uploaded video public URL returned unexpected content-type: ${probe.contentType || "none"}`);
+        }
+        return { ...probe, accessMode: "public" as const };
     }
-    if (!probe.contentType.toLowerCase().startsWith("video/")) {
-        throw new Error(`Uploaded video public URL returned unexpected content-type: ${probe.contentType || "none"}`);
+
+    // Staging videos bucket may be private; do not require anonymous public HEAD when service download succeeded.
+    const blobType = (download.data.type || "").toLowerCase();
+    if (blobType && !blobType.startsWith("video/") && blobType !== "application/octet-stream") {
+        throw new Error(`Uploaded video object has unexpected storage content-type: ${blobType || "none"}`);
     }
-    return probe;
+    return {
+        ok: true,
+        status: probe.status,
+        contentType: blobType || "video/mp4",
+        contentLength: String(download.data.size),
+        accessMode: "private_bucket" as const,
+    };
 }
 
 async function cleanupUploadedVideoObject(supabase: ReturnType<typeof getSupabaseLibraryClient>, storagePath: string) {
@@ -481,17 +510,18 @@ async function handlePrepareStorageUpload(request: Request, body: Record<string,
 
         const authUserId = auth.userId;
 
-        const storageFolder = storagePath.split("/")[0] || "";
-        if (storageFolder !== authUserId) {
+        const folderCheck = validateUserOwnedStoragePath(storagePath, authUserId);
+        if (!folderCheck.ok) {
             const payload = buildPreparePayload(request, storagePath, {
                 ok: false,
                 step: "validate-storage-folder",
-                error: `storagePath folder ${storageFolder} must match session userId ${authUserId}.`,
+                error: folderCheck.error,
                 userId: authUserId,
             });
             console.log("[api/video-upload] PREPARE FAILED", payload);
             return prepareStorageUploadResponse(403, payload);
         }
+        const validatedStoragePath = folderCheck.storagePath;
 
         const {
             client: storageClient,
@@ -511,7 +541,7 @@ async function handlePrepareStorageUpload(request: Request, body: Record<string,
             serviceRoleError: serviceRoleError || null,
         });
 
-        const signedUpload = await storageClient.storage.from(VIDEOS_BUCKET).createSignedUploadUrl(storagePath, {
+        const signedUpload = await storageClient.storage.from(VIDEOS_BUCKET).createSignedUploadUrl(validatedStoragePath, {
             upsert: false,
         });
 
@@ -520,7 +550,7 @@ async function handlePrepareStorageUpload(request: Request, body: Record<string,
             const exactError = signedUpload.error
                 ? getErrorMessage(signedUpload.error)
                 : `createSignedUploadUrl returned no token. data=${JSON.stringify(signedUpload.data ?? null)}`;
-            const payload = buildPreparePayload(request, storagePath, {
+            const payload = buildPreparePayload(request, validatedStoragePath, {
                 ok: false,
                 step: "createSignedUploadUrl",
                 error: exactError,
@@ -564,34 +594,35 @@ async function handlePrepareStorageUpload(request: Request, body: Record<string,
 }
 
 async function createSignedUploadUrlForUser(storagePath: string, authUserId: string) {
-    const storageFolder = storagePath.split("/")[0] || "";
-    if (storageFolder !== authUserId) {
+    const folderCheck = validateUserOwnedStoragePath(storagePath, authUserId);
+    if (!folderCheck.ok) {
         return {
             ok: false as const,
             status: 403,
-            error: "Video storage path must stay inside the signed-in user's folder.",
+            error: folderCheck.error,
             details: { storagePath, authUserId, bucket: VIDEOS_BUCKET },
         };
     }
+    const validatedStoragePath = folderCheck.storagePath;
 
     const { client: storageClient, keySource, serviceRoleEnv, serviceRoleError } = getStorageSupabaseClient();
 
     console.log("[api/video-upload] SIGNED URL REQUEST", {
         bucket: VIDEOS_BUCKET,
-        storagePath,
+        storagePath: validatedStoragePath,
         authUserId,
         keySource,
         serviceRoleEnv,
         serviceRoleError: serviceRoleError || null,
     });
 
-    const signedUpload = await storageClient.storage.from(VIDEOS_BUCKET).createSignedUploadUrl(storagePath, {
+    const signedUpload = await storageClient.storage.from(VIDEOS_BUCKET).createSignedUploadUrl(validatedStoragePath, {
         upsert: false,
     });
 
     console.log("[api/video-upload] SIGNED URL RESPONSE", {
         bucket: VIDEOS_BUCKET,
-        storagePath,
+        storagePath: validatedStoragePath,
         hasToken: Boolean(signedUpload.data?.token),
         signedUrl: signedUpload.data?.signedUrl || "",
         supabaseError: signedUpload.error ? getErrorDetails(signedUpload.error) : null,
@@ -616,7 +647,7 @@ async function createSignedUploadUrlForUser(storagePath: string, authUserId: str
 
     return {
         ok: true as const,
-        storagePath: signedUpload.data.path || storagePath,
+        storagePath: signedUpload.data.path || validatedStoragePath,
         token: signedUpload.data.token,
         signedUrl: signedUpload.data.signedUrl || "",
         keySource,
@@ -625,13 +656,14 @@ async function createSignedUploadUrlForUser(storagePath: string, authUserId: str
 }
 
 async function directStorageUpload(request: Request, file: File, storagePath: string, contentType: string, authUserId: string) {
-    const storageFolder = storagePath.split("/")[0] || "";
-    if (storageFolder !== authUserId) {
+    const folderCheck = validateUserOwnedStoragePath(storagePath, authUserId);
+    if (!folderCheck.ok) {
         return jsonResponse({
-            error: "Video storage path must stay inside the signed-in user's folder.",
+            error: folderCheck.error,
             details: { storagePath, authUserId, bucket: VIDEOS_BUCKET },
         }, 403);
     }
+    const validatedStoragePath = folderCheck.storagePath;
 
     const { client: storageClient, keySource, serviceRoleEnv, serviceRoleError } = getStorageSupabaseClient();
     const buffer = Buffer.from(await file.arrayBuffer());
@@ -647,7 +679,7 @@ async function directStorageUpload(request: Request, file: File, storagePath: st
         serviceRoleError: serviceRoleError || null,
     });
 
-    const uploadResult = await storageClient.storage.from(VIDEOS_BUCKET).upload(storagePath, buffer, {
+    const uploadResult = await storageClient.storage.from(VIDEOS_BUCKET).upload(validatedStoragePath, buffer, {
         cacheControl: "3600",
         contentType,
         upsert: false,
@@ -655,7 +687,7 @@ async function directStorageUpload(request: Request, file: File, storagePath: st
 
     console.log("[api/video-upload] DIRECT STORAGE UPLOAD RESPONSE", {
         bucket: VIDEOS_BUCKET,
-        storagePath,
+        storagePath: validatedStoragePath,
         uploadData: uploadResult.data,
         supabaseError: uploadResult.error ? getErrorDetails(uploadResult.error) : null,
     });
@@ -675,11 +707,11 @@ async function directStorageUpload(request: Request, file: File, storagePath: st
         }, 500);
     }
 
-    const publicUrl = getPublicVideoUrl(storageClient, storagePath);
-    if (!publicUrl) {
+    const publicUrl = getPersistedVideoUrlForUpload(storageClient, validatedStoragePath);
+    if (!isPrivateVideosBucketPlaybackRequired() && !publicUrl) {
         return jsonResponse({
             error: "Direct storage upload succeeded but Supabase did not return a public URL.",
-            details: { bucket: VIDEOS_BUCKET, storagePath },
+            details: { bucket: VIDEOS_BUCKET, storagePath: validatedStoragePath },
             uploadMethod: "direct",
         }, 500);
     }
@@ -687,7 +719,7 @@ async function directStorageUpload(request: Request, file: File, storagePath: st
     return jsonResponse({
         ok: true,
         uploadMethod: "direct",
-        storagePath: uploadResult.data?.path || storagePath,
+        storagePath: uploadResult.data?.path || validatedStoragePath,
         publicUrl,
         bucket: VIDEOS_BUCKET,
         fileName: file.name,
@@ -819,6 +851,9 @@ async function insertVideoRowWithFallback(supabase: ReturnType<typeof getSupabas
             return { data: null, error: lastError };
         }
         lastError = result.error || "Supabase inserted no video row.";
+        if (isPostgresUniqueViolation(lastError)) {
+            return result;
+        }
         console.error("[api/video-upload] videos insert attempt failed:", {
             attempt: attempt + 1,
             error: getErrorDetails(lastError),
@@ -890,37 +925,66 @@ async function saveVideoMetadata(request: Request, body: Record<string, unknown>
     const fileSize = getRecordNumber(body, ["fileSize", "file_size"]);
     const cleanupOnFailure = body.cleanupOnFailure !== false;
 
-    if (!providedPublicUrl || !storagePath) {
+    const privateVideosBucket = isPrivateVideosBucketPlaybackRequired();
+    if (!storagePath) {
+        return jsonResponse({
+            error: "Video metadata is missing the storage path.",
+            details: { providedPublicUrl, storagePath, authUserId },
+        }, 400);
+    }
+    if (!privateVideosBucket && !providedPublicUrl) {
         return jsonResponse({
             error: "Video metadata is missing the Supabase Storage URL or path.",
             details: { providedPublicUrl, storagePath, authUserId },
         }, 400);
     }
+    if (privateVideosBucket && isPermanentPublicVideoStorageUrl(providedPublicUrl)) {
+        return jsonResponse({
+            error: "Public Storage URLs cannot be persisted for private video uploads.",
+            details: { storagePath, authUserId },
+        }, 400);
+    }
 
-    const publicUrl = getPublicVideoUrl(supabase, storagePath);
-    if (!publicUrl) {
+    const folderCheck = validateUserOwnedStoragePath(storagePath, authUserId);
+    if (!folderCheck.ok) {
+        return jsonResponse({
+            error: folderCheck.error,
+            details: { storagePath, authUserId },
+        }, 403);
+    }
+    const validatedStoragePath = folderCheck.storagePath;
+
+    const publicUrl = getPersistedVideoUrlForUpload(supabase, validatedStoragePath);
+    const expectedProvided = privateVideosBucket ? persistedVideoUrlForPrivateBucket() : publicUrl;
+    if (!privateVideosBucket && !publicUrl) {
         return jsonResponse({
             error: "Supabase did not return a public URL for the uploaded video.",
             details: { bucket: VIDEOS_BUCKET, storagePath, authUserId },
         }, 500);
     }
-    if (providedPublicUrl !== publicUrl) {
+    if (providedPublicUrl !== expectedProvided) {
         return jsonResponse({
-            error: "Video metadata public URL does not match the uploaded storage path.",
-            details: { providedPublicUrl, generatedPublicUrl: publicUrl, storagePath, authUserId },
+            error: "Video metadata URL does not match the uploaded storage path policy.",
+            details: {
+                providedPublicUrl,
+                expectedPersistedUrl: expectedProvided,
+                storagePath: validatedStoragePath,
+                authUserId,
+                privateVideosBucket,
+            },
         }, 400);
     }
 
     let publicProbe: Awaited<ReturnType<typeof verifyUploadedVideoObject>>;
     try {
-        publicProbe = await verifyUploadedVideoObject(supabase, storagePath, publicUrl);
+        publicProbe = await verifyUploadedVideoObject(supabase, validatedStoragePath, publicUrl);
     }
     catch (verificationError) {
-        const cleanupError = cleanupOnFailure ? await cleanupUploadedVideoObject(supabase, storagePath) : null;
+        const cleanupError = cleanupOnFailure ? await cleanupUploadedVideoObject(supabase, validatedStoragePath) : null;
         return jsonResponse({
             error: getErrorMessage(verificationError),
             details: {
-                storagePath,
+                storagePath: validatedStoragePath,
                 publicUrl,
                 authUserId,
                 bucket: VIDEOS_BUCKET,
@@ -932,15 +996,15 @@ async function saveVideoMetadata(request: Request, body: Record<string, unknown>
 
     let inspection;
     try {
-        inspection = await inspectStoredObjectCompatibility(supabase, storagePath, fileName);
+        inspection = await inspectStoredObjectCompatibility(supabase, validatedStoragePath, fileName);
     }
     catch (inspectError) {
-        const cleanupError = cleanupOnFailure ? await cleanupUploadedVideoObject(supabase, storagePath) : null;
+        const cleanupError = cleanupOnFailure ? await cleanupUploadedVideoObject(supabase, validatedStoragePath) : null;
         return jsonResponse({
             error: VIDEO_UPLOAD_INCOMPATIBLE_USER_MESSAGE,
             details: {
                 reason: getErrorMessage(inspectError),
-                storagePath,
+                storagePath: validatedStoragePath,
                 cleanupOnFailure,
                 cleanupError,
                 compatibilityStatus: "unknown",
@@ -949,11 +1013,11 @@ async function saveVideoMetadata(request: Request, body: Record<string, unknown>
     }
 
     if (!inspection.canPublish) {
-        const cleanupError = await cleanupUploadedVideoObject(supabase, storagePath);
+        const cleanupError = await cleanupUploadedVideoObject(supabase, validatedStoragePath);
         return jsonResponse({
             error: VIDEO_UPLOAD_INCOMPATIBLE_USER_MESSAGE,
             details: {
-                storagePath,
+                storagePath: validatedStoragePath,
                 compatibilityStatus: inspection.compatibilityStatus,
                 compatibilityReason: inspection.compatibilityReason,
                 videoCodec: inspection.videoCodec,
@@ -965,6 +1029,41 @@ async function saveVideoMetadata(request: Request, body: Record<string, unknown>
     }
 
     const publishMeta = buildCompatibleVideoPublishMetadata(inspection);
+    const uploadIdentity = buildUploadOperationIdentity(authUserId, validatedStoragePath);
+    const existingVideo = await findExistingVideoMetadataForUploadIdentity(supabase, uploadIdentity);
+    if (!existingVideo.ok) {
+        return jsonResponse({
+            error: existingVideo.error,
+            details: {
+                storagePath: validatedStoragePath,
+                authUserId,
+                lookupError: existingVideo.lookupError,
+            },
+        }, existingVideo.status);
+    }
+    if (existingVideo.existing) {
+        return jsonResponse({
+            publicUrl,
+            storagePath: validatedStoragePath,
+            fileName,
+            fileSize,
+            contentType: publicProbe.contentType || "video/mp4",
+            compatibility: publishMeta,
+            verification: {
+                storageObjectExists: true,
+                publicUrlStatus: publicProbe.status,
+                contentType: publicProbe.contentType,
+                contentLength: publicProbe.contentLength,
+                rowHasRealUuid: true,
+                storagePathMatches: true,
+                videoUrlMatches: true,
+                codecsVerified: true,
+            },
+            video: existingVideo.existing,
+            idempotentReplay: true,
+        });
+    }
+
     const createdAt = new Date().toISOString();
     const videoTitle = getRecordString(body, ["title"], fileName.replace(/\.[^/.]+$/, "") || "Untitled video");
     const artistName = getRecordString(body, ["artist_name", "artistName", "creator", "description"], "Unknown creator");
@@ -989,7 +1088,7 @@ async function saveVideoMetadata(request: Request, body: Record<string, unknown>
         video_url: publicUrl,
         cover_url: coverUrl,
         thumbnail_url: coverUrl,
-        storage_path: storagePath,
+        storage_path: validatedStoragePath,
         file_name: fileName,
         file_size: fileSize,
         video_codec: publishMeta.video_codec,
@@ -1015,31 +1114,70 @@ async function saveVideoMetadata(request: Request, body: Record<string, unknown>
 
     const videoInsert = await insertVideoRowWithFallback(supabase, videoRow);
     if (videoInsert.error || !videoInsert.data) {
-        const cleanupError = cleanupOnFailure ? await cleanupUploadedVideoObject(supabase, storagePath) : null;
+        const insertError = videoInsert.error || "Supabase inserted no video row.";
+        const uniqueReplay = await resolveOwnedMetadataIdempotentReplay(
+            supabase,
+            uploadIdentity,
+            insertError,
+            "video",
+        );
+        if (uniqueReplay.replay) {
+            return jsonResponse({
+                publicUrl,
+                storagePath: validatedStoragePath,
+                fileName,
+                fileSize,
+                contentType: publicProbe.contentType || "video/mp4",
+                compatibility: publishMeta,
+                video: uniqueReplay.row,
+                idempotentReplay: true,
+            });
+        }
+        if (uniqueReplay.lookupError && !uniqueReplay.lookupError.ok) {
+            return jsonResponse({
+                error: uniqueReplay.lookupError.error,
+                details: {
+                    storagePath: validatedStoragePath,
+                    authUserId,
+                    lookupError: uniqueReplay.lookupError.lookupError,
+                },
+            }, uniqueReplay.lookupError.status);
+        }
+        if (!isPostgresUniqueViolation(insertError)) {
+            const cleanupError = cleanupOnFailure ? await cleanupUploadedVideoObject(supabase, validatedStoragePath) : null;
+            return jsonResponse({
+                error: getErrorMessage(videoInsert.error || "Supabase inserted no video row."),
+                details: {
+                    ...((getErrorDetails(videoInsert.error) || {}) as Record<string, unknown>),
+                    insertPayload: videoRow,
+                    authUserId,
+                    bucket: VIDEOS_BUCKET,
+                    storagePath: validatedStoragePath,
+                    cleanupOnFailure,
+                    cleanupError,
+                },
+            }, 500);
+        }
         return jsonResponse({
-            error: getErrorMessage(videoInsert.error || "Supabase inserted no video row."),
+            error: "Video metadata save conflicted with an existing upload row but the owned row could not be read back.",
             details: {
-                ...((getErrorDetails(videoInsert.error) || {}) as Record<string, unknown>),
-                insertPayload: videoRow,
+                storagePath: validatedStoragePath,
                 authUserId,
-                bucket: VIDEOS_BUCKET,
-                storagePath,
-                cleanupOnFailure,
-                cleanupError,
+                code: "23505",
             },
         }, 500);
     }
 
     try {
-        assertSavedVideoRow(videoInsert.data as unknown as Record<string, unknown>, storagePath, publicUrl);
+        assertSavedVideoRow(videoInsert.data as unknown as Record<string, unknown>, validatedStoragePath, publicUrl);
     }
     catch (verificationError) {
-        const cleanupError = cleanupOnFailure ? await cleanupUploadedVideoObject(supabase, storagePath) : null;
+        const cleanupError = cleanupOnFailure ? await cleanupUploadedVideoObject(supabase, validatedStoragePath) : null;
         return jsonResponse({
             error: getErrorMessage(verificationError),
             details: {
                 savedVideo: videoInsert.data,
-                storagePath,
+                storagePath: validatedStoragePath,
                 publicUrl,
                 authUserId,
                 cleanupOnFailure,
@@ -1050,7 +1188,7 @@ async function saveVideoMetadata(request: Request, body: Record<string, unknown>
 
     return jsonResponse({
         publicUrl,
-        storagePath,
+        storagePath: validatedStoragePath,
         fileName,
         fileSize,
         contentType: publicProbe.contentType || "video/mp4",

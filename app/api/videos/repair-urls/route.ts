@@ -1,5 +1,6 @@
 import { requireAuthenticatedPlatformOwner } from "@/lib/admin-auth";
 import { getErrorMessage, getSupabaseServerClient } from "@/lib/server-supabase";
+import { isPrivateVideosBucketPlaybackRequired } from "@/lib/video-private-bucket-policy";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -95,6 +96,17 @@ async function repairStorageMp4Metadata(
 }
 
 async function repairVideoUrls(dryRun: boolean, repairMime: boolean) {
+  if (isPrivateVideosBucketPlaybackRequired()) {
+    return {
+      dryRun,
+      repairMime,
+      checked: 0,
+      repaired: 0,
+      candidates: [],
+      mimeRepairs: [],
+      skipped: "private_videos_bucket_public_url_repair_disabled",
+    };
+  }
   const supabase = getSupabaseServerClient();
   const { data, error } = await supabase
     .from("videos")

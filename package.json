@@ -99,7 +99,8 @@
     "verify:rls": "node scripts/verify-supabase-rls-security.mjs",
     "verify:listener-personal-ringtone": "node scripts/verify-listener-personal-ringtone.mjs",
     "verify:public-beta-support": "node scripts/verify-public-beta-support.mjs",
-    "verify:pwa": "node scripts/verify-pwa-microsoft-store.mjs"
+    "verify:pwa": "node scripts/verify-pwa-microsoft-store.mjs",
+    "verify:staging-video-security-gate": "node scripts/verify-staging-video-storage-security-gate.mjs"
   },
   "dependencies": {
     "@capacitor/android": "8.5.2",

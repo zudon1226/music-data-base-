@@ -33,6 +33,7 @@
   ],
   "exclude": [
     "node_modules",
+    "tmp/**",
     "backups/**",
     "app/page-v*.tsx",
     "app/page_v*.tsx",

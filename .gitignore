@@ -2,6 +2,7 @@ node_modules/
 .next/
 .npm-cache/
 .env.local
+.env.staging.local
 .vercel/
 .next-dev.err.log
 .next-dev.out.log

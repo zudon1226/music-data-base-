@@ -1,10 +1,14 @@
 import { Buffer } from "node:buffer";
 import { createClient } from "@supabase/supabase-js";
 import { requireMatchingUserId } from "@/lib/request-auth";
+import { requireCreatorUploadLegalAgreement } from "@/lib/legal-upload-gate";
+import { requireVideoUploadAccess } from "@/lib/resolved-account-role";
 import { requireUploadAllowedForUserId, uploadLockJsonBody } from "@/lib/upload-lock-server";
 import { NextResponse } from "next/server";
 import { safeRandomUUID } from "@/lib/safe-random-uuid";
 import { inspectVideoBytesForUploadCompatibility, VIDEO_UPLOAD_INCOMPATIBLE_USER_MESSAGE } from "@/lib/video-upload-compatibility";
+import { buildPersistedVideoUrlForUpload } from "@/lib/supabase-storage-upload";
+import { isPrivateVideosBucketPlaybackRequired } from "@/lib/video-private-bucket-policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -133,6 +137,9 @@ export async function POST(request: Request) {
         if (!file) {
             return jsonResponse({ error: "Choose a video file." }, 400);
         }
+        if (!file.size) {
+            return jsonResponse({ error: "Choose a non-empty video file." }, 400);
+        }
         if (!authUserId) {
             return jsonResponse({ error: "You must log in again before uploading a video." }, 401);
         }
@@ -143,6 +150,14 @@ export async function POST(request: Request) {
         const uploadLock = await requireUploadAllowedForUserId(authUserId);
         if (!uploadLock.ok) {
             return jsonResponse(uploadLock.status === 503 ? uploadLockJsonBody() : { error: uploadLock.error }, uploadLock.status);
+        }
+        const videoAccess = await requireVideoUploadAccess(authUserId, uploadLock.email || "");
+        if (!videoAccess.ok) {
+            return jsonResponse({ error: videoAccess.error, code: "VIDEO_UPLOAD_FORBIDDEN" }, videoAccess.status);
+        }
+        const legalAgreement = await requireCreatorUploadLegalAgreement(auth.userId);
+        if (!legalAgreement.ok) {
+            return jsonResponse({ error: legalAgreement.error, code: "CREATOR_UPLOAD_AGREEMENT_REQUIRED" }, legalAgreement.status);
         }
         if (sessionUserId && userId && sessionUserId !== userId) {
             return jsonResponse({ error: "Video upload user id does not match the signed-in session." }, 401);
@@ -195,13 +210,13 @@ export async function POST(request: Request) {
             return jsonResponse({ error: getErrorMessage(uploadError), details: getErrorDetails(uploadError) }, 500);
         }
 
-        const { data } = supabase.storage.from(VIDEOS_BUCKET).getPublicUrl(storagePath);
-        if (!data.publicUrl) {
+        const publicUrl = buildPersistedVideoUrlForUpload(storagePath);
+        if (!isPrivateVideosBucketPlaybackRequired() && !publicUrl) {
             return jsonResponse({ error: "Supabase did not return a public URL for the uploaded video." }, 500);
         }
 
         return jsonResponse({
-            publicUrl: data.publicUrl,
+            publicUrl,
             storagePath,
             fileName: file.name || cleanFileName,
             fileSize: file.size,

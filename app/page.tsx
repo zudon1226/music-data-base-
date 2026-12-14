@@ -3,7 +3,7 @@
 import { BarChart3, Bell, BookOpen, Check, ArrowLeft, ChevronDown, ChevronUp, Clock3, Copy, Disc3, Edit3, Film, Heart, ListMusic, LogIn, LogOut, MessageCircle, Mic2, Pause, Play, Plus, Radio, RotateCcw, Search, Share2, Shuffle, SkipBack, SkipForward, Trash2, Upload, User, UserCircle, UserPlus, Volume2, X, Zap, } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import type { Session, User as SupabaseUser } from "@supabase/supabase-js";
-import { type ChangeEvent, type FormEvent, type ReactNode, type SyntheticEvent, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, } from "react";
+import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type SyntheticEvent, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { FoundingMemberGate } from "../components/founding-member-gate";
 import { AppI18nShell } from "../components/app-i18n-shell";
@@ -21,7 +21,21 @@ import { SponsorWorkspace } from "../components/sponsor/sponsor-workspace";
 import { AdminSponsorPanel } from "../components/sponsor/admin-sponsor-panel";
 import { PolicyLinksFooter } from "../components/legal/policy-links-footer";
 import { AuthPasswordField } from "../components/auth-password-field";
+import {
+    describeAuthLoginCredentialLengths,
+    resolveAuthLoginCredentials,
+} from "../lib/auth-login-credentials";
+import {
+    isPreviewStagingBrowserAuth,
+    previewStagingLoginHintForAuthError,
+} from "../lib/auth-preview-staging-notice";
+import { isSignedCatalogVideoPlaybackClientEnabled } from "../lib/video-signed-playback-client";
+import { describeBrowserSupabaseAuthSurface } from "../lib/supabase-auth-client";
+import { CreatorUploadAgreementAcceptanceControl } from "../components/legal/creator-upload-agreement-acceptance-control";
 import { SignupLegalAcceptance, buildSignupLegalAcceptances } from "../components/legal/signup-legal-acceptance";
+import { CreatorUploadAgreementSubmitNotice } from "../components/upload/creator-upload-agreement-submit-notice";
+import { CreatorUploadAgreementUploadError } from "../components/upload/creator-upload-agreement-upload-error";
+import { useCreatorUploadAgreementStatus } from "../components/upload/use-creator-upload-agreement-status";
 import {
     clearSupabaseAuthFragmentFromUrl,
     isSupabasePasswordRecoveryUrl,
@@ -203,6 +217,7 @@ import {
     type VideoPlaybackFailure,
 } from "../lib/canonical-video";
 import { getAuthSession } from "../lib/auth-session";
+import { CREATOR_UPLOAD_AGREEMENT_BLOCK_MESSAGE } from "../lib/creator-upload-agreement-ui";
 import { isUploadBlockedForEmail, UPLOAD_LOCK_MESSAGE } from "../lib/upload-lock";
 import type { FoundingAccessState } from "../lib/founding-access";
 import { isCreatorSelfSignupEnabled } from "../lib/creator-self-signup";
@@ -2584,6 +2599,36 @@ function isMissingSupabaseStorageVideoResponse(finalUrl: string, status: number,
         (status === 400 || status === 404) &&
         contentType.toLowerCase().includes("application/json");
 }
+async function fetchStagingCatalogVideoSignedPlaybackUrl(videoId: string) {
+    if (!videoId || !isSignedCatalogVideoPlaybackClientEnabled()) {
+        return "";
+    }
+    try {
+        const response = await fetch(`/api/videos/${encodeURIComponent(videoId)}/playback`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({}),
+            cache: "no-store",
+        });
+        const data = (await response.json().catch(() => ({}))) as { signedUrl?: string; error?: string };
+        if (!response.ok || !data.signedUrl) {
+            console.warn("[video playback] signed URL unavailable", {
+                videoId,
+                status: response.status,
+                error: data.error || "unknown",
+            });
+            return "";
+        }
+        return String(data.signedUrl).trim();
+    }
+    catch (error) {
+        console.warn("[video playback] signed URL fetch failed", {
+            videoId,
+            error: error instanceof Error ? error.message : String(error),
+        });
+        return "";
+    }
+}
 async function logVideoPlaybackProbe(video: VideoItem | Record<string, unknown>, finalUrl: string, sourceSection: string) {
     const record = video as Record<string, unknown>;
     const selectedVideoId = getStringField(record, ["id"]);
@@ -2629,7 +2674,7 @@ async function logVideoPlaybackProbe(video: VideoItem | Record<string, unknown>,
             migrationPath: "Re-encode to MP4 with H.264 video and AAC audio, then update videos.video_url/storage_path.",
         });
     }
-    if (!primaryProbe.ok && storagePath) {
+    if (!primaryProbe.ok && storagePath && !isSignedCatalogVideoPlaybackClientEnabled()) {
         const storageUrl = getVideoPublicUrlFromStoragePath(storagePath);
         if (storageUrl && storageUrl !== finalUrl) {
             const storageProbe = await probeVideoPlaybackUrl(storageUrl);
@@ -4044,6 +4089,7 @@ function PageContent({
     const userRef = useRef(user);
     const activeUserRef = useRef(activeUser);
     const authBootstrapOutcomeKeyRef = useRef("");
+    const authSubmitInFlightRef = useRef(false);
     authSessionRef.current = authSession;
     accountUserIdRef.current = accountUserId;
     userRef.current = user;
@@ -6577,6 +6623,11 @@ function PageContent({
         capabilities: navCapabilities,
         authorizationReady: isPlatformOwner || (accountRolesReady && foundingAccessReady && (!foundingAccessLoading || Boolean(foundingAccess))),
     }), [accountUserId, authSession, isAuthenticated, isPlatformOwner, navCapabilities, accountRolesReady, foundingAccess, foundingAccessReady, foundingAccessLoading]);
+    const creatorUploadAgreementStatus = useCreatorUploadAgreementStatus(accountUserId, desktopActionFetch, {
+        enabled: Boolean(isAuthenticated && accountUserId && navCapabilities.canUpload),
+    });
+    const creatorUploadSubmitBlocked = creatorUploadAgreementStatus.submitBlocked
+        || creatorUploadAgreementStatus.submitBlockedPending;
     useEffect(() => {
         if (!isAuthenticated || !authReady || !accountRolesReady) return;
         const decision = evaluateDesktopNavAccess(view as DesktopNavView, desktopNavAccess);
@@ -8691,6 +8742,32 @@ function PageContent({
     const shouldBlockActiveMobileVideoPlayback = mobilePlaybackEnvironment
         && Boolean(activeVideoPlaybackUrl)
         && shouldBlockMobileVideoPlayback(activeVideoPlaybackUrl, activeVideo);
+    useEffect(() => {
+        setForcedQueuePlayableUrl("");
+    }, [activeVideo?.id]);
+    useEffect(() => {
+        if (!isSignedCatalogVideoPlaybackClientEnabled() || !activeVideo?.id || currentPodcastEpisode?.episodeType === "video") {
+            return;
+        }
+        let cancelled = false;
+        void (async () => {
+            const signedPlaybackUrl = await fetchStagingCatalogVideoSignedPlaybackUrl(activeVideo.id);
+            if (cancelled || !signedPlaybackUrl) {
+                return;
+            }
+            setForcedQueuePlayableUrl(signedPlaybackUrl);
+            const video = mainVideoRef.current;
+            if (video && activeVideo.id) {
+                const current = (video.querySelector("source")?.getAttribute("src") || video.currentSrc || video.getAttribute("src") || "").trim();
+                if (shouldReplaceVideoSource(current, signedPlaybackUrl, activeVideo.id, activeVideo.id)) {
+                    syncSharedVideoElementSource(video, signedPlaybackUrl);
+                }
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [activeVideo?.id, currentPodcastEpisode?.episodeType]);
     useEffect(() => {
         setVideoPlaybackUiFailure(null);
     }, [activeVideo?.id, activeVideoPlaybackUrl]);
@@ -14368,6 +14445,9 @@ function PageContent({
         event.preventDefault();
         setUploadError("");
         setStorageSetupCopied(false);
+        if (denyCreatorUploadWithoutAgreement(setUploadError)) {
+            return;
+        }
         const uploadLockMessage = getUploadLockMessageForUser();
         if (uploadLockMessage) {
             setUploadError(uploadLockMessage);
@@ -14613,6 +14693,9 @@ function PageContent({
         event.preventDefault();
         setUploadError("");
         setStorageSetupCopied(false);
+        if (denyCreatorUploadWithoutAgreement(setUploadError)) {
+            return;
+        }
         const uploadLockMessage = getUploadLockMessageForUser();
         if (uploadLockMessage) {
             setUploadError(uploadLockMessage);
@@ -14797,6 +14880,9 @@ function PageContent({
     }
     async function addUploadedVideo(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
+        if (denyCreatorUploadWithoutAgreement(setVideoUploadError)) {
+            return;
+        }
         const uploadLockMessage = getUploadLockMessageForUser();
         if (uploadLockMessage) {
             setVideoUploadError(uploadLockMessage);
@@ -15052,6 +15138,9 @@ function PageContent({
         event.preventDefault();
         setAlbumUploadError("");
         setAlbumUploadStatus("");
+        if (denyCreatorUploadWithoutAgreement(setAlbumUploadError)) {
+            return;
+        }
         const uploadLockMessage = getUploadLockMessageForUser();
         if (uploadLockMessage) {
             setAlbumUploadError(uploadLockMessage);
@@ -17053,16 +17142,51 @@ function PageContent({
     }
     async function handleAuthSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
+        if (authSubmitInFlightRef.current) {
+            return;
+        }
+        authSubmitInFlightRef.current = true;
         setAuthMessage("");
         setAuthBusy(true);
-        const email = authEmail.trim();
-        const password = authPassword;
+        const resolvedCredentials = resolveAuthLoginCredentials(event.currentTarget, {
+            email: authEmail,
+            password: authPassword,
+        });
+        const email = resolvedCredentials.email;
+        const password = resolvedCredentials.password;
+        if (email && email !== authEmail) {
+            setAuthEmail(email);
+        }
+        if (password && password !== authPassword) {
+            setAuthPassword(password);
+        }
         if (!email || !password) {
             setAuthMessage("Enter your email and password.");
-            setAuthBusy(false);
             return;
         }
         try {
+            if (authMode === "login" && isPreviewStagingBrowserAuth()) {
+                const surface = describeBrowserSupabaseAuthSurface();
+                const fixtureEmailShapeOk = email.toLowerCase() === "mdb-cua-missing@mdb-staging.invalid"
+                    || email.toLowerCase() === "mdb-cua-accepted@mdb-staging.invalid";
+                const credentialLengths = describeAuthLoginCredentialLengths(
+                    event.currentTarget,
+                    { email: authEmail, password: authPassword },
+                    resolvedCredentials,
+                );
+                console.info("[auth] staging-sign-in-surface", {
+                    ...surface,
+                    credentialLengths,
+                    fixtureEmailShapeOk,
+                });
+                if (!surface.anonMatchesProject) {
+                    setAuthMessage(
+                        "Staging Supabase configuration mismatch (anon key vs project). "
+                        + "Restart node scripts/run-staging-dev.mjs and hard-refresh.",
+                    );
+                    return;
+                }
+            }
             const signupDisplayName = authName.trim() || email.split("@")[0];
             const signupAccountType = normalizeSignupAccountType(authAccountType) || DEFAULT_SIGNUP_ACCOUNT_TYPE;
             if (authMode === "signup" && !normalizeSignupAccountType(authAccountType)) {
@@ -17125,7 +17249,33 @@ function PageContent({
                 })
                 : await supabase.auth.signInWithPassword({ email, password });
             if (response.error) {
-                setAuthMessage(response.error.message);
+                const errorCode = String(response.error.code || "").toLowerCase();
+                const isInvalidCredentials = errorCode === "invalid_credentials"
+                    || String(response.error.message || "").toLowerCase().includes("invalid login credentials");
+                let authErrorMessage =
+                    previewStagingLoginHintForAuthError(response.error.message)
+                    || response.error.message;
+                if (isInvalidCredentials && isPreviewStagingBrowserAuth()) {
+                    authErrorMessage = (
+                        "Invalid staging credentials. Use the current password from "
+                        + "tmp-creator-upload-agreement-e2e/accounts.env (passwords rotate when fixtures are provisioned). "
+                        + "Clear any saved password for localhost:3010 in your browser/password manager, then try again."
+                    );
+                }
+                setAuthMessage(authErrorMessage);
+                if (isPreviewStagingBrowserAuth() && authMode === "login") {
+                    const credentialLengths = describeAuthLoginCredentialLengths(
+                        event.currentTarget,
+                        { email: authEmail, password: authPassword },
+                        resolvedCredentials,
+                    );
+                    console.error("[auth] sign-in failed", response.error.code || "unknown", {
+                        credentialLengths,
+                    });
+                }
+                else {
+                    console.error("[auth] sign-in failed", response.error.code || "unknown");
+                }
                 return;
             }
             if (authMode === "signup" && !response.data.session) {
@@ -17264,6 +17414,7 @@ function PageContent({
             setAuthMessage(getAuthErrorMessage(error));
         }
         finally {
+            authSubmitInFlightRef.current = false;
             setAuthBusy(false);
         }
     }
@@ -17482,6 +17633,69 @@ function PageContent({
         if (typeof window !== "undefined" && window.matchMedia("(max-width: 820px)").matches) {
             router.push("/#profile", { scroll: false });
         }
+    }
+    function openAccountSettingsFromUpload() {
+        setShowUpload(false);
+        handleNav("Profile");
+        if (typeof window !== "undefined" && window.matchMedia("(max-width: 820px)").matches) {
+            router.push("/#profile", { scroll: false });
+        }
+        if (typeof window !== "undefined") {
+            window.requestAnimationFrame(() => {
+                document.getElementById("profile-legal-acceptance")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            });
+        }
+    }
+    function denyCreatorUploadWithoutAgreement(setError: (message: string) => void) {
+        if (!navCapabilities.canUpload) {
+            return false;
+        }
+        if (creatorUploadAgreementStatus.submitBlockedPending) {
+            setError("Checking Creator / Upload Agreement status…");
+            return true;
+        }
+        if (creatorUploadAgreementStatus.submitBlocked) {
+            setError(CREATOR_UPLOAD_AGREEMENT_BLOCK_MESSAGE);
+            return true;
+        }
+        return false;
+    }
+    function renderCreatorUploadAgreementSubmitGate() {
+        if (!navCapabilities.canUpload) {
+            return null;
+        }
+        if (creatorUploadAgreementStatus.submitBlockedPending) {
+            return (
+                <p className="upload-muted" role="status">
+                    Checking Creator / Upload Agreement status…
+                </p>
+            );
+        }
+        if (!creatorUploadAgreementStatus.submitBlocked || !accountUserId) {
+            return null;
+        }
+        return (
+            <CreatorUploadAgreementSubmitNotice
+                userId={accountUserId}
+                fetchFn={desktopActionFetch}
+                onOpenAccountSettings={openAccountSettingsFromUpload}
+                onAccepted={() => void creatorUploadAgreementStatus.reload()}
+            />
+        );
+    }
+    function handleUploadFormEnterKey(event: KeyboardEvent<HTMLFormElement>, setError: (message: string) => void) {
+        if (event.key !== "Enter" || event.nativeEvent.isComposing) {
+            return;
+        }
+        const target = event.target;
+        if (!(target instanceof HTMLElement) || target.tagName === "TEXTAREA") {
+            return;
+        }
+        if (!creatorUploadSubmitBlocked) {
+            return;
+        }
+        event.preventDefault();
+        denyCreatorUploadWithoutAgreement(setError);
     }
     function toggleUploadPanel() {
         if (!shouldShowUploadControl(desktopNavAccess)) {
@@ -19140,7 +19354,12 @@ function PageContent({
             <button type="submit" disabled={authBusy}>
               {authBusy ? t("common.working") : t("auth.sendResetLink")}
             </button>
-          </form>) : (<form className="auth-form" onSubmit={handleAuthSubmit}>
+          </form>) : (<form
+            className="auth-form"
+            key={authMode === "login" ? "mdb-auth-login-form" : "mdb-auth-signup-form"}
+            onSubmit={(event) => void handleAuthSubmit(event)}
+            aria-busy={authBusy}
+          >
             {authMode === "signup" && (<label>
                 <span>{t("auth.name")}</span>
                 <input name="name" value={authName} onChange={(event) => setAuthName(event.target.value)} placeholder={t("auth.namePlaceholder")}/>
@@ -19192,20 +19411,54 @@ function PageContent({
 
             <label>
               <span>{t("auth.email")}</span>
-              <input name="email" type="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder={t("auth.emailPlaceholder")} autoComplete="email"/>
+              {authMode === "login" ? (
+                <input
+                  name="email"
+                  type="email"
+                  defaultValue=""
+                  placeholder={t("auth.emailPlaceholder")}
+                  autoComplete="username"
+                  disabled={authBusy}
+                />
+              ) : (
+                <input
+                  name="email"
+                  type="email"
+                  value={authEmail}
+                  onChange={(event) => setAuthEmail(event.target.value)}
+                  onInput={(event) => setAuthEmail(event.currentTarget.value)}
+                  placeholder={t("auth.emailPlaceholder")}
+                  autoComplete="email"
+                  disabled={authBusy}
+                />
+              )}
             </label>
 
-            <AuthPasswordField
-              label={t("auth.password")}
-              name="password"
-              value={authPassword}
-              onChange={setAuthPassword}
-              placeholder={t("auth.passwordPlaceholder")}
-              autoComplete={authMode === "signup" ? "new-password" : "current-password"}
-              disabled={authBusy}
-              showPasswordLabel={t("auth.showPassword")}
-              hidePasswordLabel={t("auth.hidePassword")}
-            />
+            {authMode === "login" ? (
+              <AuthPasswordField
+                bindMode="uncontrolled"
+                label={t("auth.password")}
+                name="password"
+                defaultValue=""
+                placeholder={t("auth.passwordPlaceholder")}
+                autoComplete="current-password"
+                disabled={authBusy}
+                showPasswordLabel={t("auth.showPassword")}
+                hidePasswordLabel={t("auth.hidePassword")}
+              />
+            ) : (
+              <AuthPasswordField
+                label={t("auth.password")}
+                name="password"
+                value={authPassword}
+                onChange={setAuthPassword}
+                placeholder={t("auth.passwordPlaceholder")}
+                autoComplete="new-password"
+                disabled={authBusy}
+                showPasswordLabel={t("auth.showPassword")}
+                hidePasswordLabel={t("auth.hidePassword")}
+              />
+            )}
 
             {authMode === "login" && authCredentialView === "standard" && (<button
                 type="button"
@@ -20110,7 +20363,7 @@ function PageContent({
               onBack={() => setShowUpload(false)}
             />
 
-            {uploadMode === "album" || uploadMode === "producerAlbum" ? (<form className="upload-card album-upload-card" onSubmit={addUploadedAlbum}>
+            {uploadMode === "album" || uploadMode === "producerAlbum" ? (<form className="upload-card album-upload-card" onSubmit={addUploadedAlbum} onKeyDown={(event) => handleUploadFormEnterKey(event, setAlbumUploadError)}>
                 <div className="upload-mode-heading">
                   <h3>{uploadMode === "producerAlbum" ? t("upload.uploadProducerAlbum") : t("upload.uploadAlbum")}</h3>
                   <p>{creatorStudio === "producer" ? t("upload.producerStudioSubtitle") : t("upload.artistStudioSubtitle")}</p>
@@ -20181,7 +20434,12 @@ function PageContent({
                   </div>)}
 
                 {albumUploadError && (<div className="upload-error">
-                    <p>{albumUploadError}</p>
+                    <CreatorUploadAgreementUploadError
+                      fetchFn={desktopActionFetch}
+                      message={albumUploadError}
+                      onOpenAccountSettings={openAccountSettingsFromUpload}
+                      userId={accountUserId || undefined}
+                    />
                     <div className="upload-fix">
                       <button type="button" onClick={retryCurrentUpload} disabled={albumUploadBusy}>
                         Retry upload
@@ -20189,10 +20447,11 @@ function PageContent({
                     </div>
                   </div>)}
 
-                <button className="save-upload" type="submit" disabled={albumUploadBusy}>
+                {renderCreatorUploadAgreementSubmitGate()}
+                <button className="save-upload" type="submit" disabled={albumUploadBusy || creatorUploadSubmitBlocked} aria-disabled={albumUploadBusy || creatorUploadSubmitBlocked}>
                   {albumUploadBusy ? "Uploading..." : "Save Album"}
                 </button>
-              </form>) : uploadMode === "video" || uploadMode === "producerVideo" ? (<form className="video-upload-card" onSubmit={addUploadedVideo}>
+              </form>) : uploadMode === "video" || uploadMode === "producerVideo" ? (<form className="video-upload-card" onSubmit={addUploadedVideo} onKeyDown={(event) => handleUploadFormEnterKey(event, setVideoUploadError)}>
                 <div className="upload-mode-heading">
                   <h3>{uploadMode === "producerVideo" ? t("upload.uploadProducerVideo") : t("upload.uploadVideo")}</h3>
                   <p>{creatorStudio === "producer" ? "Production video metadata and credits." : "Artist release video metadata."}</p>
@@ -20250,7 +20509,12 @@ function PageContent({
                 {canViewVideoUploadDebug && activeMediaType !== "video" && activeMediaType !== "podcast-video" ? renderVideoUploadDebugPanel() : null}
 
                 {hasAttemptedVideoUpload && videoUploadError && (<div className="upload-error">
-                    <p>{videoUploadError}</p>
+                    <CreatorUploadAgreementUploadError
+                      fetchFn={desktopActionFetch}
+                      message={videoUploadError}
+                      onOpenAccountSettings={openAccountSettingsFromUpload}
+                      userId={accountUserId || undefined}
+                    />
                     <div className="upload-fix">
                       <button type="button" onClick={retryCurrentUpload} disabled={videoUploadBusy}>
                         Retry upload
@@ -20258,10 +20522,11 @@ function PageContent({
                     </div>
                   </div>)}
 
-                <button className="save-upload" type="submit" disabled={videoUploadBusy}>
+                {renderCreatorUploadAgreementSubmitGate()}
+                <button className="save-upload" type="submit" disabled={videoUploadBusy || creatorUploadSubmitBlocked} aria-disabled={videoUploadBusy || creatorUploadSubmitBlocked}>
                   {videoUploadBusy ? "Uploading..." : uploadMode === "producerVideo" || creatorStudio === "producer" ? "Save Production Video" : "Save Video"}
                 </button>
-              </form>) : (<form className="upload-card" onSubmit={isBeatLikeUploadMode(uploadMode) ? addUploadedProducerBeat : addUploadedSong}>
+              </form>) : (<form className="upload-card" onSubmit={isBeatLikeUploadMode(uploadMode) ? addUploadedProducerBeat : addUploadedSong} onKeyDown={(event) => handleUploadFormEnterKey(event, setUploadError)}>
             <div className="upload-mode-heading">
               <h3>
                 {uploadMode === "beat"
@@ -20370,7 +20635,12 @@ function PageContent({
               </div>)}
 
             {uploadError && (<div className="upload-error">
-                <p>{uploadError}</p>
+                <CreatorUploadAgreementUploadError
+                  fetchFn={desktopActionFetch}
+                  message={uploadError}
+                  onOpenAccountSettings={openAccountSettingsFromUpload}
+                  userId={accountUserId || undefined}
+                />
                 <div className="upload-fix">
                   <button type="button" onClick={retryCurrentUpload} disabled={uploadBusy}>
                     Retry upload
@@ -20400,7 +20670,8 @@ function PageContent({
                   </div>)}
               </div>)}
 
-            <button className="save-upload" type="submit" disabled={uploadBusy}>
+            {renderCreatorUploadAgreementSubmitGate()}
+            <button className="save-upload" type="submit" disabled={uploadBusy || creatorUploadSubmitBlocked} aria-disabled={uploadBusy || creatorUploadSubmitBlocked}>
               {uploadBusy
                   ? "Uploading..."
                   : uploadMode === "beat"
@@ -21333,7 +21604,7 @@ function PageContent({
             </section>
           </section>) : view === "Videos" && !search.trim() ? (<section className="video-page">
             {renderUploadLockNotice()}
-            <form className="video-upload-card" onSubmit={addUploadedVideo}>
+            <form className="video-upload-card" onSubmit={addUploadedVideo} onKeyDown={(event) => handleUploadFormEnterKey(event, setVideoUploadError)}>
               <div className="upload-brand">
                 <img src={BRAND_LOGO} alt="Music Data Base"/>
                 <div>
@@ -21394,7 +21665,12 @@ function PageContent({
               {canViewVideoUploadDebug && activeMediaType !== "video" && activeMediaType !== "podcast-video" ? renderVideoUploadDebugPanel() : null}
 
               {hasAttemptedVideoUpload && videoUploadError && (<div className="upload-error">
-                  <p>{videoUploadError}</p>
+                  <CreatorUploadAgreementUploadError
+                    fetchFn={desktopActionFetch}
+                    message={videoUploadError}
+                    onOpenAccountSettings={openAccountSettingsFromUpload}
+                    userId={accountUserId || undefined}
+                  />
                   <div className="upload-fix">
                     <button type="button" onClick={retryVideoUpload} disabled={videoUploadBusy}>
                       Retry upload
@@ -21402,7 +21678,8 @@ function PageContent({
                   </div>
                 </div>)}
 
-              <button className="save-upload" type="submit" disabled={videoUploadBusy || uploadsBlockedForCurrentUser}>
+              {renderCreatorUploadAgreementSubmitGate()}
+              <button className="save-upload" type="submit" disabled={videoUploadBusy || uploadsBlockedForCurrentUser || creatorUploadSubmitBlocked} aria-disabled={videoUploadBusy || uploadsBlockedForCurrentUser || creatorUploadSubmitBlocked}>
                 {videoUploadBusy ? "Uploading..." : "Save Video"}
               </button>
             </form>
@@ -21494,6 +21771,16 @@ function PageContent({
               <h3>Account Sync</h3>
               <p>{isPlatformOwner ? "Permanent Owner/Admin account. You control verification, reports, payouts, subscriptions, users, and platform settings." : "Your library, likes, playlists, and uploads are stored in Supabase database tables. Auth metadata only keeps your display name, role, and avatar URL."}</p>
             </div>
+
+            {accountUserId ? (
+                <div className="profile-save" id="profile-legal-acceptance">
+                    <h3>Creator / Upload Agreement</h3>
+                    <CreatorUploadAgreementAcceptanceControl
+                        fetchFn={desktopActionFetch}
+                        userId={accountUserId}
+                    />
+                </div>
+            ) : null}
 
             {foundingAccess?.isFoundingCohortMember && foundingAccess.member && foundingAccess.approvalStatus === "approved" ? (
                 <FoundingMemberProfileCard
@@ -26533,6 +26820,120 @@ function PageContent({
             display: inline-flex;
             align-items: center;
             gap: 6px;
+          }
+
+          .upload-fix-legal {
+            margin-top: 10px;
+          }
+
+          .upload-error-action-link {
+            min-height: 34px;
+            border: 0;
+            border-radius: 8px;
+            background: var(--mdb-green);
+            color: var(--mdb-bg);
+            font-weight: 900;
+            padding: 0 12px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            text-decoration: none;
+          }
+
+          .upload-error-action-link:hover {
+            filter: brightness(1.05);
+          }
+
+          .upload-error-action-secondary {
+            min-height: 34px;
+            border: 1px solid rgba(254, 202, 202, 0.75);
+            border-radius: 8px;
+            background: rgba(127, 29, 29, 0.2);
+            color: #fecaca;
+            font-weight: 800;
+            padding: 0 12px;
+          }
+
+          .creator-upload-legal-accept {
+            margin-top: 12px;
+            padding-top: 10px;
+            border-top: 1px solid rgba(254, 202, 202, 0.35);
+            display: grid;
+            gap: 8px;
+          }
+
+          .creator-upload-legal-accept.is-compact .creator-upload-legal-lead {
+            font-size: 13px;
+          }
+
+          .creator-upload-legal-lead,
+          .creator-upload-legal-status {
+            margin: 0;
+            font-size: 14px;
+            color: #fecaca;
+          }
+
+          .creator-upload-legal-status-ok {
+            color: #bbf7d0;
+          }
+
+          .creator-upload-legal-checkbox {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            font-size: 13px;
+            color: #fecaca;
+            line-height: 1.4;
+          }
+
+          .creator-upload-legal-checkbox a {
+            color: #bbf7d0;
+            font-weight: 800;
+            text-decoration: underline;
+          }
+
+          .creator-upload-legal-actions button {
+            min-height: 34px;
+            border: 0;
+            border-radius: 8px;
+            background: var(--mdb-green);
+            color: var(--mdb-bg);
+            font-weight: 900;
+            padding: 0 12px;
+          }
+
+          .creator-upload-legal-error {
+            margin: 0;
+            color: #fca5a5;
+            font-size: 13px;
+          }
+
+          .creator-upload-legal-success {
+            margin: 0;
+            color: #bbf7d0;
+            font-size: 13px;
+          }
+
+          .profile-save .creator-upload-legal-lead,
+          .profile-save .creator-upload-legal-status,
+          .profile-save .creator-upload-legal-checkbox {
+            color: var(--text);
+          }
+
+          .profile-save .creator-upload-legal-checkbox a {
+            color: var(--mdb-green);
+          }
+
+          .profile-save .creator-upload-legal-status-ok {
+            color: var(--mdb-green);
+          }
+
+          .profile-save .creator-upload-legal-error {
+            color: #b91c1c;
+          }
+
+          .profile-save .creator-upload-legal-success {
+            color: var(--mdb-green);
           }
 
           .upload-fix span {

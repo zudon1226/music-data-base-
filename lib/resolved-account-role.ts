@@ -4,6 +4,7 @@
  * Does NOT infer creator access from artist_profiles / producer_profiles existence.
  */
 
+import { capabilityRolesForApprovedFoundingMember } from "@/lib/approved-founding-creator-capabilities";
 import { loadFoundingMemberByUserId } from "@/lib/founding-access";
 import { getSupabaseServerClient, isPlatformOwnerEmail, isUuid } from "@/lib/server-supabase";
 
@@ -170,8 +171,8 @@ export async function loadResolvedAccountCapabilities(userId: string, email = ""
     const profileRow = (profileData || {}) as { account_type?: string; is_admin?: boolean };
     const primaryRole = normalizeResolvedAccountRole(profileRow.account_type);
     const isAdmin = profileRow.is_admin === true;
+    const member = await loadFoundingMemberByUserId(supabase, userId);
     if (!isPlatformOwner && !isAdmin) {
-        const member = await loadFoundingMemberByUserId(supabase, userId);
         if (member?.approval_status === "rejected") {
             return resolveCapabilitiesFromExplicitRoles({ primaryRole: "listener" });
         }
@@ -206,10 +207,26 @@ export async function loadResolvedAccountCapabilities(userId: string, email = ""
         // user_roles may be unavailable
     }
 
+    if (primaryRole === "listener" && !isAdmin && !isPlatformOwner && member) {
+        for (const role of capabilityRolesForApprovedFoundingMember(member)) {
+            roleSet.add(role);
+        }
+    }
+
+    let effectivePrimaryRole = profileRow.account_type || primaryRole;
+    if (primaryRole === "listener" && !isAdmin && !isPlatformOwner && member) {
+        if (roleSet.has("producer")) {
+            effectivePrimaryRole = "producer";
+        }
+        else if (roleSet.has("artist")) {
+            effectivePrimaryRole = "artist";
+        }
+    }
+
     return resolveCapabilitiesFromExplicitRoles({
         isPlatformOwner,
         isAdmin: isAdmin || roleSet.has("admin"),
-        primaryRole: profileRow.account_type || primaryRole,
+        primaryRole: effectivePrimaryRole,
         accountRoles: roleSet,
     });
 }
@@ -225,6 +242,14 @@ export async function requireCreatorUploadAccess(userId: string, email = "") {
         };
     }
     return { ok: true as const, capabilities };
+}
+
+/**
+ * Video upload routes use the same explicit creator gate as audio in this tree
+ * (artist/producer/admin capabilities). Name matches parent integration API surface.
+ */
+export async function requireVideoUploadAccess(userId: string, email = "") {
+    return requireCreatorUploadAccess(userId, email);
 }
 
 export const LISTENER_SELF_PROMOTE_BLOCKED_MESSAGE =

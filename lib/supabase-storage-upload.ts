@@ -1,6 +1,10 @@
 /** DESKTOP ONLY — signed storage upload via fetch (no second Supabase/GoTrue client). */
 
-import { resolveSupabaseLoginUrl, SUPABASE_PROJECT_REF } from "./supabase-config";
+import { resolveSupabaseLoginUrl, resolveSupabaseStorageUploadUrl } from "./supabase-config";
+import {
+    isPrivateVideosBucketPlaybackRequired,
+    persistedVideoUrlForPrivateBucket,
+} from "./video-private-bucket-policy";
 
 function readBrowserSupabaseAnonKey() {
     return (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "")
@@ -11,7 +15,7 @@ function readBrowserSupabaseAnonKey() {
 
 /** Storage hostname client URL (browser direct upload). */
 export function getSupabaseStorageUploadUrl() {
-    return `https://${SUPABASE_PROJECT_REF}.storage.supabase.co`;
+    return resolveSupabaseStorageUploadUrl();
 }
 
 export function describeStorageUploadAuth() {
@@ -36,7 +40,10 @@ export function describeStorageUploadAuth() {
     };
 }
 
-/** Matches server getPublicVideoUrl() / Supabase getPublicUrl output. */
+/**
+ * Legacy public Storage URL shape. Do not persist for private-bucket uploads.
+ * Retained for production compatibility and parsing existing `video_url` values.
+ */
 export function buildVideoPublicStorageUrl(storagePath: string) {
     const cleanPath = storagePath.trim().replace(/^\/+/, "").replace(/^videos\/+/i, "");
     if (!cleanPath) {
@@ -44,6 +51,17 @@ export function buildVideoPublicStorageUrl(storagePath: string) {
     }
     const projectUrl = resolveSupabaseLoginUrl().replace(/\/+$/, "");
     return `${projectUrl}/storage/v1/object/public/videos/${cleanPath}`;
+}
+
+/** URL written to `videos.video_url` on new uploads (empty when bucket is private). */
+export function buildPersistedVideoUrlForUpload(storagePath: string) {
+    if (!storagePath.trim()) {
+        return "";
+    }
+    if (isPrivateVideosBucketPlaybackRequired()) {
+        return persistedVideoUrlForPrivateBucket();
+    }
+    return buildVideoPublicStorageUrl(storagePath);
 }
 
 export type SignedStorageUploadResult = {

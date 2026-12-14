@@ -2,7 +2,7 @@
 
 import type { DesktopVideoUploadTransaction } from "./desktop-video-upload-transaction";
 import { fetchWithDesktopVideoUploadTransaction } from "./desktop-video-upload-transaction";
-import { buildVideoPublicStorageUrl } from "./supabase-storage-upload";
+import { buildPersistedVideoUrlForUpload } from "./supabase-storage-upload";
 
 const METADATA_SAVE_MAX_ATTEMPTS = 4;
 const METADATA_SAVE_RETRY_DELAYS_MS = [0, 800, 1600, 2400];
@@ -75,9 +75,9 @@ export async function saveDesktopVideoMetadataWithTransaction(
     signal?: AbortSignal,
 ): Promise<DesktopVideoUploadCompletionResult> {
     const storagePath = normalizeStoragePath(input.storagePath);
-    const publicUrl = buildVideoPublicStorageUrl(storagePath);
-    if (!storagePath || !publicUrl) {
-        throw new Error("Could not derive storage path or public URL for the uploaded video.");
+    const publicUrl = buildPersistedVideoUrlForUpload(storagePath);
+    if (!storagePath) {
+        throw new Error("Could not derive storage path for the uploaded video.");
     }
 
     const payload = {
