@@ -1,12 +1,10 @@
 "use client";
 
 import { Eye, EyeOff } from "lucide-react";
-import { useId, useState } from "react";
+import { type ChangeEvent, type FormEvent, useId, useState } from "react";
 
-type AuthPasswordFieldProps = {
+type AuthPasswordFieldBaseProps = {
     label: string;
-    value: string;
-    onChange: (value: string) => void;
     placeholder?: string;
     autoComplete?: string;
     name?: string;
@@ -15,20 +13,51 @@ type AuthPasswordFieldProps = {
     hidePasswordLabel: string;
 };
 
-export function AuthPasswordField({
-    label,
-    value,
-    onChange,
-    placeholder,
-    autoComplete,
-    name,
-    disabled = false,
-    showPasswordLabel,
-    hidePasswordLabel,
-}: AuthPasswordFieldProps) {
+type AuthPasswordFieldControlledProps = AuthPasswordFieldBaseProps & {
+    bindMode?: "controlled";
+    value: string;
+    onChange: (value: string) => void;
+};
+
+type AuthPasswordFieldUncontrolledProps = AuthPasswordFieldBaseProps & {
+    bindMode: "uncontrolled";
+    defaultValue?: string;
+    onChange?: (value: string) => void;
+};
+
+export type AuthPasswordFieldProps =
+    | AuthPasswordFieldControlledProps
+    | AuthPasswordFieldUncontrolledProps;
+
+export function AuthPasswordField(props: AuthPasswordFieldProps) {
+    const {
+        label,
+        placeholder,
+        autoComplete,
+        name,
+        disabled = false,
+        showPasswordLabel,
+        hidePasswordLabel,
+    } = props;
     const [visible, setVisible] = useState(false);
     const inputId = useId();
     const toggleLabel = visible ? hidePasswordLabel : showPasswordLabel;
+    const uncontrolled = props.bindMode === "uncontrolled";
+    const inputProps = uncontrolled
+        ? {
+            defaultValue: props.defaultValue ?? "",
+            onChange: props.onChange
+                ? (event: ChangeEvent<HTMLInputElement>) => props.onChange?.(event.target.value)
+                : undefined,
+            onInput: props.onChange
+                ? (event: FormEvent<HTMLInputElement>) => props.onChange?.(event.currentTarget.value)
+                : undefined,
+        }
+        : {
+            value: props.value,
+            onChange: (event: ChangeEvent<HTMLInputElement>) => props.onChange(event.target.value),
+            onInput: (event: FormEvent<HTMLInputElement>) => props.onChange(event.currentTarget.value),
+        };
 
     return (
         <label className="auth-password-field" htmlFor={inputId}>
@@ -38,11 +67,10 @@ export function AuthPasswordField({
                     id={inputId}
                     name={name}
                     type={visible ? "text" : "password"}
-                    value={value}
-                    onChange={(event) => onChange(event.target.value)}
                     placeholder={placeholder}
                     autoComplete={autoComplete}
                     disabled={disabled}
+                    {...inputProps}
                 />
                 <button
                     type="button"
@@ -96,7 +124,9 @@ export function AuthPasswordField({
               .auth-password-input-wrap input:-webkit-autofill,
               .auth-password-input-wrap input:-webkit-autofill:hover,
               .auth-password-input-wrap input:-webkit-autofill:focus,
-              .auth-password-input-wrap input:-webkit-autofill:active {
+              .auth-password-input-wrap input:-webkit-autofill:active,
+              .auth-password-input-wrap input:-moz-autofill,
+              .auth-password-input-wrap input:-moz-autofill-preview {
                 -webkit-text-fill-color: #ffffff !important;
                 caret-color: #ffffff;
                 box-shadow: 0 0 0 1000px var(--mdb-bg) inset !important;

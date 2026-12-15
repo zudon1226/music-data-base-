@@ -6447,7 +6447,7 @@ function PageContent({
     // Desktop Escape closes the open Add to Playlist dialog without affecting playlist data.
     useEffect(() => {
         if (!playlistTarget) return undefined;
-        const onKeyDown = (event: KeyboardEvent) => {
+        const onKeyDown = (event: globalThis.KeyboardEvent) => {
             if (event.key !== "Escape") return;
             event.preventDefault();
             setPlaylistTarget(null);
@@ -6458,7 +6458,7 @@ function PageContent({
     // Escape closes the album-details panel.
     useEffect(() => {
         if (!albumDetailsTarget) return undefined;
-        const onKeyDown = (event: KeyboardEvent) => {
+        const onKeyDown = (event: globalThis.KeyboardEvent) => {
             if (event.key !== "Escape") return;
             event.preventDefault();
             setAlbumDetailsTarget(null);
