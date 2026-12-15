@@ -101,6 +101,16 @@ function buildDesktopSupabaseClientOptions(anonKey: string, isBrowser: boolean) 
  * Browser GoTrue client — exactly one instance on globalThis.
  * Uses the locked project URL so /auth/v1/* never hits Vercel.
  */
+/** Drop cached browser client after native storage mode changes (biometric boot). */
+export function invalidateDesktopSupabaseAuthClient() {
+    if (typeof window === "undefined") {
+        return;
+    }
+    const scope = globalThis as DesktopBrowserClientGlobal;
+    scope[DESKTOP_BROWSER_CLIENT_KEY] = undefined;
+    scope[DESKTOP_BROWSER_CLIENT_META_KEY] = undefined;
+}
+
 export function createDesktopSupabaseAuthClient(): SupabaseClient {
     const selection = resolveBrowserSupabaseProjectSelection();
     const supabaseUrl = selection.projectUrl;

@@ -33,6 +33,9 @@ record("shared app id", config.includes("com.digitalmusicdatabase.app"));
 
 const manifest = read("android/app/src/main/AndroidManifest.xml");
 record("INTERNET permission", manifest.includes("android.permission.INTERNET"));
+record("USE_BIOMETRIC permission", manifest.includes("android.permission.USE_BIOMETRIC"));
+record("biometric auth dependency", Boolean(pkg.dependencies?.["@aparajita/capacitor-biometric-auth"]));
+record("secure storage dependency", Boolean(pkg.dependencies?.["@aparajita/capacitor-secure-storage"]));
 record("no RECORD_AUDIO", !manifest.includes("RECORD_AUDIO"));
 record("no CAMERA permission", !manifest.includes("CAMERA"));
 record("no POST_NOTIFICATIONS", !manifest.includes("POST_NOTIFICATIONS"));

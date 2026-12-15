@@ -184,6 +184,9 @@ import { fetchRingtoneEligibility } from "../lib/ringtone-creator-client";
 import { I18N_GLOBAL_STYLES } from "../lib/i18n/i18n-styles";
 import { translateHomeTab, translatePageSubtitle, translatePageTitle } from "../lib/i18n/page-copy";
 import { useTranslation } from "../lib/i18n/provider";
+import { BiometricSessionBootstrap } from "../components/biometric/biometric-session-bootstrap";
+import { BiometricUnlockGate } from "../components/biometric/biometric-unlock-gate";
+import { BiometricSessionSettingsPanel } from "../components/biometric/biometric-session-settings-panel";
 import { completeDesktopSignIn, DesktopAuthProvider, useDesktopAuthState } from "../lib/desktop-auth-state";
 import { isSongQueueItem, isVideoQueueItem, normalizeSongToQueueItem, normalizeVideoToQueueItem, songToQueueMedia, videoToQueueMedia, type QueueMediaItem } from "../lib/desktop-media-queue";
 import {
@@ -3816,14 +3819,17 @@ function ArtistNameButton({ name, className = "", onOpen, }: {
 }
 export default function Page(props: PodcastShellProps = {}) {
     return (
-        <DesktopAuthProvider>
-            <AppI18nShell>
-                <PageContent
-                    initialPodcastShowId={props.initialPodcastShowId}
-                    initialPodcastEpisodeId={props.initialPodcastEpisodeId}
-                />
-            </AppI18nShell>
-        </DesktopAuthProvider>
+        <BiometricSessionBootstrap>
+            <DesktopAuthProvider>
+                <BiometricUnlockGate />
+                <AppI18nShell>
+                    <PageContent
+                        initialPodcastShowId={props.initialPodcastShowId}
+                        initialPodcastEpisodeId={props.initialPodcastEpisodeId}
+                    />
+                </AppI18nShell>
+            </DesktopAuthProvider>
+        </BiometricSessionBootstrap>
     );
 }
 
@@ -21771,6 +21777,8 @@ function PageContent({
               <h3>Account Sync</h3>
               <p>{isPlatformOwner ? "Permanent Owner/Admin account. You control verification, reports, payouts, subscriptions, users, and platform settings." : "Your library, likes, playlists, and uploads are stored in Supabase database tables. Auth metadata only keeps your display name, role, and avatar URL."}</p>
             </div>
+
+            {isAuthenticated ? <BiometricSessionSettingsPanel /> : null}
 
             {accountUserId ? (
                 <div className="profile-save" id="profile-legal-acceptance">

@@ -68,5 +68,7 @@
 	<true/>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Music Data Base needs photo library access so you can choose images and videos to upload for your profile, creator content, and support attachments.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Music Data Base uses Face ID to unlock your existing signed-in session on this device. Biometric data never leaves your device.</string>
 </dict>
 </plist>

@@ -442,6 +442,8 @@ export async function completeDesktopSignIn(
             refresh_token: normalizedSession.refresh_token,
         });
         noteDesktopSessionAlreadyPersisted();
+        const { restoreSessionAfterPasswordLogin } = await import("./biometric-session/service");
+        await restoreSessionAfterPasswordLogin(normalizedSession);
     }
     return normalizedSession;
 }

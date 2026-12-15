@@ -22,7 +22,7 @@ const pkg = JSON.parse(read("package.json"));
 record("Capacitor core installed", Boolean(pkg.dependencies?.["@capacitor/core"]));
 record("Capacitor cli installed", Boolean(pkg.dependencies?.["@capacitor/cli"]));
 record("Capacitor ios installed", Boolean(pkg.dependencies?.["@capacitor/ios"]));
-record("No Capacitor android package", !pkg.dependencies?.["@capacitor/android"]);
+record("Capacitor android package preserved", Boolean(pkg.dependencies?.["@capacitor/android"]));
 
 record("capacitor.config.ts exists", existsSync(join(root, "capacitor.config.ts")));
 const config = read("capacitor.config.ts");
@@ -33,7 +33,7 @@ record("app name", config.includes("Music Data Base"));
 record("ios folder", existsSync(join(root, "ios")));
 record("Xcode project", existsSync(join(root, "ios/App/App.xcodeproj/project.pbxproj")));
 record("Info.plist", existsSync(join(root, "ios/App/App/Info.plist")));
-record("android folder absent", !existsSync(join(root, "android")));
+record("android folder preserved", existsSync(join(root, "android")));
 
 const pbx = read("ios/App/App.xcodeproj/project.pbxproj");
 record("marketing version 1.0.0", pbx.includes("MARKETING_VERSION = 1.0.0"));
@@ -42,6 +42,9 @@ record("bundle identifier in project", pbx.includes("PRODUCT_BUNDLE_IDENTIFIER =
 
 const plist = read("ios/App/App/Info.plist");
 record("photo library permission", plist.includes("NSPhotoLibraryUsageDescription"));
+record("face id usage description", plist.includes("NSFaceIDUsageDescription"));
+record("biometric auth dependency", Boolean(pkg.dependencies?.["@aparajita/capacitor-biometric-auth"]));
+record("secure storage dependency", Boolean(pkg.dependencies?.["@aparajita/capacitor-secure-storage"]));
 record("no microphone permission yet", !plist.includes("NSMicrophoneUsageDescription"));
 record("no camera permission yet", !plist.includes("NSCameraUsageDescription"));
 record("no background audio mode yet", !plist.includes("UIBackgroundModes"));

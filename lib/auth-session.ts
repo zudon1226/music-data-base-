@@ -1,5 +1,11 @@
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import {
+    isBiometricMemoryUnlocked,
+    isBiometricProtectedMode,
+    readBiometricMemoryAuthStore,
+    clearBiometricProtectedMaterial,
+} from "./biometric-session/service";
+import {
     resolveSupabaseAuthStorageKey as resolveSelectedAuthStorageKey,
     SUPABASE_PROJECT_REF,
 } from "./supabase-config";
@@ -15,6 +21,9 @@ export function resolveSupabaseAuthStorageKey() {
 export function clearSupabaseAuthStorage() {
     if (typeof window === "undefined") {
         return;
+    }
+    if (isBiometricProtectedMode()) {
+        readBiometricMemoryAuthStore().clear();
     }
     for (const storage of [window.localStorage, window.sessionStorage]) {
         for (let index = storage.length - 1; index >= 0; index -= 1) {
@@ -36,7 +45,13 @@ export function readStoredAuthSession(): Session | null {
         return null;
     }
     const storageKey = resolveSupabaseAuthStorageKey();
-    const raw = window.localStorage.getItem(storageKey) || window.sessionStorage.getItem(storageKey);
+    let raw: string | null = null;
+    if (isBiometricProtectedMode() && isBiometricMemoryUnlocked()) {
+        raw = readBiometricMemoryAuthStore().get(storageKey) ?? null;
+    }
+    else if (!isBiometricProtectedMode()) {
+        raw = window.localStorage.getItem(storageKey) || window.sessionStorage.getItem(storageKey);
+    }
     if (!raw) {
         return null;
     }
@@ -53,6 +68,7 @@ export function readStoredAuthSession(): Session | null {
 }
 
 export async function logoutAndClearAuth(supabase: SupabaseClient) {
+    await clearBiometricProtectedMaterial();
     clearSupabaseAuthStorage();
     await supabase.auth.signOut();
 }
