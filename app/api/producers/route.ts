@@ -3,9 +3,9 @@ import { repairAuthUserMetadata } from "@/lib/sync-auth-user-metadata";
 import { safeRandomUUID } from "@/lib/safe-random-uuid";
 import { getSessionTokensFromRecord, requireMatchingUserId, resolveRequestUserId } from "@/lib/request-auth";
 import {
-    canSelfServiceChangeAccountType,
-    loadResolvedAccountCapabilities,
-} from "@/lib/resolved-account-role";
+    authorizeSaveAccountRoleChange,
+    normalizeProducerAccountType,
+} from "@/lib/producers-save-account-role-authorize";
 import { requireUploadAllowedForUserId, uploadLockJsonBody } from "@/lib/upload-lock-server";
 import { getErrorMessage, getSupabaseLibraryClient, getSupabaseServerClient, isPlatformOwnerUserId, isUuid as isRowUuid } from "@/lib/server-supabase";
 export const runtime = "nodejs";
@@ -20,16 +20,6 @@ function normalizeLicense(value: unknown) {
         return value;
     }
     return "Lease";
-}
-function normalizeAccountType(value: unknown) {
-    const cleanValue = String(value || "").trim().toLowerCase();
-    if (cleanValue === "admin")
-        return "admin";
-    if (cleanValue === "producer")
-        return "producer";
-    if (cleanValue === "artist")
-        return "artist";
-    return "listener";
 }
 function isPlatformOwnerEmail(email: unknown) {
     return String(email || "").trim().toLowerCase() === PLATFORM_OWNER_EMAIL;
@@ -170,31 +160,11 @@ export async function POST(request: Request) {
             if (!auth.ok) {
                 return jsonResponse({ error: auth.error }, auth.status);
             }
-            const ownerLookup = await supabase.auth.admin.getUserById(userId).catch(() => null);
-            const ownerEmail = ownerLookup?.data?.user?.email || "";
-            const isPlatformOwner = isPlatformOwnerEmail(ownerEmail);
-            if (!isPlatformOwner) {
-                const foundingMember = await supabase
-                    .from("founding_members")
-                    .select("user_id")
-                    .eq("user_id", userId)
-                    .maybeSingle();
-                if (!foundingMember.error && foundingMember.data?.user_id) {
-                    return jsonResponse({ error: "Founding roles are assigned by invite and cannot be changed." }, 403);
-                }
+            const authorization = await authorizeSaveAccountRoleChange(supabase, userId, body.accountType);
+            if (!authorization.ok) {
+                return jsonResponse(authorization.body, authorization.httpStatus);
             }
-            const currentCapabilities = await loadResolvedAccountCapabilities(userId, ownerEmail);
-            const requestedAccountType = isPlatformOwner ? "admin" : normalizeAccountType(body.accountType);
-            const selfService = canSelfServiceChangeAccountType({
-                currentPrimaryRole: currentCapabilities.primaryRole,
-                nextAccountType: requestedAccountType,
-                isPlatformOwner,
-                isAdmin: currentCapabilities.isAdmin,
-            });
-            if (!selfService.ok) {
-                return jsonResponse({ error: selfService.error }, selfService.status);
-            }
-            const accountType = requestedAccountType;
+            const { accountType, isPlatformOwner } = authorization;
             const displayName = String(body.name || "").trim() || "Producer";
             const skipProducerProfile = isPlatformOwner || body.skipProducerProfile === true;
             let profileWarning = "";
