@@ -1,7 +1,6 @@
-import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { requireMatchingUserId, resolveRequestUserId } from "@/lib/request-auth";
-import { isPlatformOwnerUserId } from "@/lib/server-supabase";
+import { getSupabaseServerClient, isPlatformOwnerUserId } from "@/lib/server-supabase";
 import {
     cleanupPersistedMediaQueues,
     deleteOptionalLegacyMediaRows,
@@ -35,22 +34,6 @@ function isMissingOptionalTableError(error: unknown) {
 }
 function isUuid(value: string) {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-}
-function getSupabaseServerClient() {
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-    if (!supabaseUrl) {
-        throw new Error("NEXT_PUBLIC_SUPABASE_URL is missing.");
-    }
-    if (!serviceRoleKey || serviceRoleKey === "your_service_role_key_here") {
-        throw new Error("SUPABASE_SERVICE_ROLE_KEY is missing or still set to the placeholder value.");
-    }
-    return createClient(supabaseUrl, serviceRoleKey, {
-        auth: {
-            autoRefreshToken: false,
-            persistSession: false,
-        },
-    });
 }
 async function deleteOptionalTypedItemRows(supabase: ReturnType<typeof getSupabaseServerClient>, tableName: string, itemId: string, itemType: string) {
     const { error } = await supabase.from(tableName).delete().eq("item_id", itemId).eq("item_type", itemType);

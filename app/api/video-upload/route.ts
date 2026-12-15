@@ -10,7 +10,6 @@ import {
     describeSupabaseApiKey,
     readSupabaseLibraryApiKey,
     readSupabaseLibraryKeySource,
-    SUPABASE_PROJECT_URL,
 } from "@/lib/supabase-config";
 import {
     buildCompatibleVideoPublishMetadata,

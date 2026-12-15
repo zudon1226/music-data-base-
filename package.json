@@ -101,6 +101,7 @@
     "verify:public-beta-support": "node scripts/verify-public-beta-support.mjs",
     "verify:pwa": "node scripts/verify-pwa-microsoft-store.mjs",
     "verify:staging-video-security-gate": "node scripts/verify-staging-video-storage-security-gate.mjs",
+    "verify:supabase-runtime-urls": "node lib/supabase-runtime-public-urls.test.mjs",
     "verify:biometric-session": "node lib/biometric-session.test.mjs"
   },
   "dependencies": {

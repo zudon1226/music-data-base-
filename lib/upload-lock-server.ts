@@ -3,7 +3,7 @@ import { canUserUpload, UPLOAD_LOCK_MESSAGE, areUploadsLocked } from "@/lib/uplo
 import { getFoundingAccessForUser } from "@/lib/founding-access";
 import { getBearerToken } from "@/lib/request-auth";
 import { getSupabaseServerClient } from "@/lib/server-supabase";
-import { SUPABASE_PROJECT_URL } from "@/lib/supabase-config";
+import { readSupabaseProjectUrl } from "@/lib/supabase-config";
 
 type UploadLockFailure = {
     ok: false;
@@ -62,7 +62,7 @@ export async function requireUploadAllowedForRequest(request: Request): Promise<
     if (!anonKey) {
         return { ok: false, status: 500, error: "NEXT_PUBLIC_SUPABASE_ANON_KEY is missing." };
     }
-    const authClient = createClient(SUPABASE_PROJECT_URL, anonKey, {
+    const authClient = createClient(readSupabaseProjectUrl(), anonKey, {
         auth: { autoRefreshToken: false, persistSession: false },
     });
     const { data, error } = await authClient.auth.getUser(token);

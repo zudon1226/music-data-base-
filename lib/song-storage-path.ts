@@ -1,4 +1,4 @@
-import { SUPABASE_PROJECT_URL } from "./supabase-config";
+import { readSupabaseProjectUrl } from "./supabase-config";
 
 export const SONGS_BUCKET = "songs";
 export const SONGS_PUBLIC_PATH_MARKER = `/storage/v1/object/public/${SONGS_BUCKET}/`;
@@ -66,5 +66,6 @@ export function buildSongPublicUrl(storagePath: string) {
     if (!normalizedPath) {
         return "";
     }
-    return `${SUPABASE_PROJECT_URL}${SONGS_PUBLIC_PATH_MARKER}${encodeSongStoragePath(normalizedPath)}`;
+    const projectUrl = readSupabaseProjectUrl().replace(/\/+$/, "");
+    return `${projectUrl}${SONGS_PUBLIC_PATH_MARKER}${encodeSongStoragePath(normalizedPath)}`;
 }

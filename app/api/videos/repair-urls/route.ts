@@ -1,5 +1,6 @@
 import { requireAuthenticatedPlatformOwner } from "@/lib/admin-auth";
 import { getErrorMessage, getSupabaseServerClient } from "@/lib/server-supabase";
+import { readSupabaseProjectUrl } from "@/lib/supabase-config";
 import { isPrivateVideosBucketPlaybackRequired } from "@/lib/video-private-bucket-policy";
 import { NextResponse } from "next/server";
 
@@ -11,7 +12,7 @@ function jsonResponse(body: Record<string, unknown>, status = 200) {
 }
 
 function getSupabaseVideoPublicUrl(storagePath: string) {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, "");
+  const supabaseUrl = readSupabaseProjectUrl().replace(/\/+$/, "");
   const cleanPath = storagePath.trim().replace(/^\/+/, "");
   if (!supabaseUrl || !cleanPath) return "";
   return `${supabaseUrl}/storage/v1/object/public/videos/${cleanPath.split("/").map(encodeURIComponent).join("/")}`;

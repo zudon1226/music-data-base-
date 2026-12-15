@@ -1,4 +1,4 @@
-import { SUPABASE_PROJECT_URL } from "./supabase-config";
+import { readSupabaseProjectUrl as readSelectedSupabaseProjectUrl } from "./supabase-config";
 import { resolveVideoPlaybackUrl as resolveCanonicalPlaybackUrl } from "./canonical-video";
 
 export type MediaQueueType = "song" | "video";
@@ -94,10 +94,7 @@ function parseDuration(value: unknown): number | null {
 }
 
 function readSupabaseProjectUrl() {
-    if (typeof process !== "undefined" && process.env?.NEXT_PUBLIC_SUPABASE_URL) {
-        return clean(process.env.NEXT_PUBLIC_SUPABASE_URL).replace(/\/+$/, "");
-    }
-    return SUPABASE_PROJECT_URL.replace(/\/+$/, "");
+    return readSelectedSupabaseProjectUrl().replace(/\/+$/, "");
 }
 
 function normalizeStoragePath(value: string, bucket: string) {

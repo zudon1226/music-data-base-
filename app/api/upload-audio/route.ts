@@ -10,7 +10,8 @@ import { requireCreatorUploadLegalAgreement } from "@/lib/legal-upload-gate";
 import { requireUploadAllowedForUserId, uploadLockJsonBody } from "@/lib/upload-lock-server";
 import { recordServerPlatformError } from "@/lib/platform-error-reporting";
 import { getErrorMessage, getSupabaseServerClient } from "@/lib/server-supabase";
-import { SUPABASE_PROJECT_URL } from "@/lib/supabase-config";
+import { buildSongPublicUrl } from "@/lib/song-storage-path";
+import { readSupabaseProjectUrl } from "@/lib/supabase-config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -69,11 +70,16 @@ function getPublicSongUrl(supabase: ReturnType<typeof getSupabaseServerClient>, 
     if (fromClient?.includes(".supabase.co/storage/")) {
         return fromClient;
     }
+    const fromConfig = buildSongPublicUrl(normalizedPath);
+    if (fromConfig?.includes(".supabase.co/storage/")) {
+        return fromConfig;
+    }
+    const projectUrl = readSupabaseProjectUrl().replace(/\/+$/, "");
     const encodedPath = normalizedPath
         .split("/")
         .map((segment) => encodeURIComponent(segment))
         .join("/");
-    return `${SUPABASE_PROJECT_URL}/storage/v1/object/public/${SONGS_BUCKET}/${encodedPath}`;
+    return `${projectUrl}/storage/v1/object/public/${SONGS_BUCKET}/${encodedPath}`;
 }
 
 async function requireAudioUploadUser(request: Request, body: Record<string, unknown>) {
