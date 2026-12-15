@@ -227,10 +227,21 @@ export function readSupabaseAnonKey() { return "anon-test-key"; }
 `],
 ]);
 
+const NEXT_SERVER_SHIM = `
+export class NextResponse {
+  static json(body, init = {}) {
+    const status = init.status ?? 200;
+    const headers = { "content-type": "application/json", ...(init.headers || {}) };
+    return new Response(JSON.stringify(body), { status, headers });
+  }
+}
+export class NextRequest extends Request {}
+`;
+
 export async function resolve(specifier, context, nextResolve) {
     if (specifier === "next/server") {
         return {
-            url: pathToFileURL(path.join(root, "node_modules/next/server.js")).href,
+            url: `${pathToFileURL(path.join(root, "scripts/producers-route-harness-loader.mjs")).href}#next-server-shim`,
             shortCircuit: true,
         };
     }
@@ -240,6 +251,9 @@ export async function resolve(specifier, context, nextResolve) {
 }
 
 export async function load(url, context, nextLoad) {
+    if (String(url).includes("#next-server-shim")) {
+        return { format: "module", source: NEXT_SERVER_SHIM, shortCircuit: true };
+    }
     const normalized = url.replace(/\\/g, "/");
     for (const [suffix, source] of mocks) {
         if (normalized.endsWith(suffix)) {
