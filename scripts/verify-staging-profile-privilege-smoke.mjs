@@ -2,8 +2,8 @@
  * Staging-only live smoke: profile privilege boundary (disposable user).
  *
  * MDB_STAGING_PROFILE_PRIV_SMOKE_AUTHORIZED=1 required for live execution.
+ * MDB_STAGING_PROFILE_PRIV_SMOKE_APPROVED_PREVIEW_URL and VERIFY_BASE_URL required (same origin).
  * Env: .env.staging.local
- * Optional: VERIFY_BASE_URL (staging Preview / local — verified via HTML Supabase host)
  */
 import { createClient } from "@supabase/supabase-js";
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
@@ -14,27 +14,24 @@ import {
     PROFILE_SMOKE_SELECT,
     STAGING_PROFILE_PRIV_SMOKE_REF,
     STAGING_PROFILE_PRIV_SMOKE_AUTH_ENV,
+    assertServerAndClientIdentityAligned,
     assertStagingProfilePrivilegeSmokeEnvironment,
     createCleanupTracker,
     disposableProbeEmail,
     disposableProbePassword,
-    isBlockedProductionAppHost,
+    disposableCleanupRunnerOutcome,
     isPrivilegeEscalationRejection,
     loadStagingProfilePrivilegeSmokeEnv,
-    normalizeVerifyBaseUrl,
-    pickPrivilegedProfileFields,
+    normalizeHttpOrigin,
     privilegedFieldsUnchanged,
     profileSnapshotDigest,
     redactSmokePayload,
-    disposableCleanupRunnerOutcome,
     runDisposableCleanupOnce,
+    runPositiveSmokePreviewIdentityGate,
     sanitizeSmokeErrorDetail,
     shortUserId,
     unrelatedProfileFieldsUnchanged,
     userRolesSnapshotsEqual,
-    assertServerAndClientIdentityAligned,
-    resolveApprovedPreviewOrigin,
-    verifyStagingApiServerIdentity,
     verifyStagingClientBundleIdentitySupplementary,
 } from "../lib/staging-profile-privilege-smoke-core.mjs";
 
@@ -171,6 +168,33 @@ async function assertPrivilegedBaseline(admin, userId, baselineProfile, baseline
     return { profile, roles };
 }
 
+function writeEvidencePayload({
+    approvedPreviewOrigin,
+    verifiedApiBase,
+    deploymentIdentity,
+    cleanupTracker,
+    testFailed,
+}) {
+    mkdirSync(path.join(root, "tmp"), { recursive: true });
+    writeFileSync(
+        path.join(root, "tmp", "staging-profile-privilege-smoke-evidence.json"),
+        `${JSON.stringify(redactSmokePayload({
+            stagingRef: STAGING_PROFILE_PRIV_SMOKE_REF,
+            approvedPreviewOrigin: approvedPreviewOrigin || "",
+            verifiedApiBase: verifiedApiBase || "",
+            deploymentIdentity: deploymentIdentity || null,
+            results,
+            cleanup: {
+                attempted: cleanupTracker.cleanupAttempted,
+                succeeded: cleanupTracker.cleanupSucceeded,
+                error: cleanupTracker.cleanupError,
+            },
+            testFailed,
+            at: new Date().toISOString(),
+        }), null, 2)}\n`,
+    );
+}
+
 async function main() {
     const env = loadStagingProfilePrivilegeSmokeEnv(process.env, {
         readFileSync,
@@ -186,31 +210,36 @@ async function main() {
 
     assertStagingProfilePrivilegeSmokeEnvironment(env);
 
-    const url = env.NEXT_PUBLIC_SUPABASE_URL;
-    const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    const admin = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY, {
-        auth: { persistSession: false, autoRefreshToken: false },
-    });
-
-    const baseUrl = normalizeVerifyBaseUrl(env.VERIFY_BASE_URL || "");
-    const approvedPreviewOrigin = resolveApprovedPreviewOrigin(env);
+    const cleanupTracker = createCleanupTracker();
+    let disposable = null;
+    let testFailed = false;
+    let admin = null;
     let verifiedApiBase = "";
-    if (baseUrl) {
-        if (isBlockedProductionAppHost(baseUrl)) {
-            throw new Error(`VERIFY_BASE_URL host is blocked: ${baseUrl}`);
-        }
-        const serverIdentity = await verifyStagingApiServerIdentity(baseUrl, fetch, approvedPreviewOrigin);
+    let approvedPreviewOrigin = "";
+    let deploymentIdentity = null;
+
+    try {
+        const previewGate = await runPositiveSmokePreviewIdentityGate(env, fetch);
+        verifiedApiBase = previewGate.verifyBaseUrl;
+        approvedPreviewOrigin = normalizeHttpOrigin(previewGate.approvedPreviewOrigin);
+        deploymentIdentity = {
+            serverProjectRef: previewGate.serverIdentity.projectRef,
+            mode: previewGate.serverIdentity.mode,
+            deploymentTier: previewGate.serverIdentity.deploymentTier,
+            method: previewGate.serverIdentity.method,
+        };
         record(
             "API server-side Supabase identity",
-            serverIdentity.projectRef === STAGING_PROFILE_PRIV_SMOKE_REF,
-            `ref=${serverIdentity.projectRef} method=${serverIdentity.method}`,
+            previewGate.serverIdentity.projectRef === STAGING_PROFILE_PRIV_SMOKE_REF,
+            `ref=${previewGate.serverIdentity.projectRef} tier=${previewGate.serverIdentity.deploymentTier} method=${previewGate.serverIdentity.method}`,
         );
+
         const clientIdentity = await verifyStagingClientBundleIdentitySupplementary(
-            baseUrl,
+            verifiedApiBase,
             fetch,
-            approvedPreviewOrigin,
+            previewGate.approvedPreviewOrigin,
         );
-        const alignment = assertServerAndClientIdentityAligned(serverIdentity, clientIdentity);
+        const alignment = assertServerAndClientIdentityAligned(previewGate.serverIdentity, clientIdentity);
         if (clientIdentity.supplementary && !clientIdentity.projectRef) {
             recordSkip(
                 "API supplementary client bundle identity",
@@ -224,19 +253,13 @@ async function main() {
                 `ref=${clientIdentity.projectRef}`,
             );
         }
-        verifiedApiBase = baseUrl;
-    }
-    else {
-        recordSkip("API server-side Supabase identity", "VERIFY_BASE_URL unset");
-        recordSkip("API supplementary client bundle identity", "VERIFY_BASE_URL unset");
-        recordSkip("API /api/user-profile coverage", "VERIFY_BASE_URL unset");
-    }
 
-    const cleanupTracker = createCleanupTracker();
-    let disposable = null;
-    let testFailed = false;
+        const url = env.NEXT_PUBLIC_SUPABASE_URL;
+        const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+        admin = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY, {
+            auth: { persistSession: false, autoRefreshToken: false },
+        });
 
-    try {
         disposable = await createDisposableUser(admin);
         cleanupTracker.disposableUserId = disposable.userId;
         record("disposable user created", true, shortUserId(disposable.userId));
@@ -311,42 +334,40 @@ async function main() {
         );
         await assertPrivilegedBaseline(admin, disposable.userId, baselineProfile, baselineRoles, "user_roles insert");
 
-        if (verifiedApiBase) {
-            const apiDisplayName = `${newDisplayName} API`;
-            const apiBio = "staging privilege smoke";
-            const apiRes = await fetch(`${verifiedApiBase}/api/user-profile`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(authBody(disposable.userId, session, {
-                    action: "update-profile",
-                    displayName: apiDisplayName,
-                    biography: apiBio,
-                })),
-            });
-            const apiJson = await apiRes.json().catch(() => ({}));
-            record("API update-profile response", apiRes.ok && apiJson.ok === true, String(apiRes.status));
+        const apiDisplayName = `${newDisplayName} API`;
+        const apiBio = "staging privilege smoke";
+        const apiRes = await fetch(`${verifiedApiBase}/api/user-profile`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(authBody(disposable.userId, session, {
+                action: "update-profile",
+                displayName: apiDisplayName,
+                biography: apiBio,
+            })),
+        });
+        const apiJson = await apiRes.json().catch(() => ({}));
+        record("API update-profile response", apiRes.ok && apiJson.ok === true, String(apiRes.status));
 
-            const afterApiProfile = await readProfile(admin, disposable.userId);
-            const apiDisplayPersisted = String(afterApiProfile?.display_name || "") === apiDisplayName;
-            record("API display_name persisted (service-role)", apiDisplayPersisted, apiDisplayPersisted ? "match" : "mismatch");
-            const apiFieldsOk = unrelatedProfileFieldsUnchanged(baselineProfile, afterApiProfile, {
-                display_name: apiDisplayName,
-                bio: apiBio,
-            });
-            record(
-                "API privileged + unrelated fields invariant",
-                apiFieldsOk && privilegedFieldsUnchanged(baselineProfile, afterApiProfile),
-                `digest=${profileSnapshotDigest(afterApiProfile)}`,
-            );
-            const afterApiRoles = await readUserRoles(admin, disposable.userId);
-            record(
-                "API user_roles unchanged",
-                userRolesSnapshotsEqual(baselineRoles, afterApiRoles),
-                `count ${baselineRoles.length}`,
-            );
-            if (!apiRes.ok || !apiJson.ok || !apiDisplayPersisted || !apiFieldsOk) {
-                throw new Error("API /api/user-profile smoke failed.");
-            }
+        const afterApiProfile = await readProfile(admin, disposable.userId);
+        const apiDisplayPersisted = String(afterApiProfile?.display_name || "") === apiDisplayName;
+        record("API display_name persisted (service-role)", apiDisplayPersisted, apiDisplayPersisted ? "match" : "mismatch");
+        const apiFieldsOk = unrelatedProfileFieldsUnchanged(baselineProfile, afterApiProfile, {
+            display_name: apiDisplayName,
+            bio: apiBio,
+        });
+        record(
+            "API privileged + unrelated fields invariant",
+            apiFieldsOk && privilegedFieldsUnchanged(baselineProfile, afterApiProfile),
+            `digest=${profileSnapshotDigest(afterApiProfile)}`,
+        );
+        const afterApiRoles = await readUserRoles(admin, disposable.userId);
+        record(
+            "API user_roles unchanged",
+            userRolesSnapshotsEqual(baselineRoles, afterApiRoles),
+            `count ${baselineRoles.length}`,
+        );
+        if (!apiRes.ok || !apiJson.ok || !apiDisplayPersisted || !apiFieldsOk) {
+            throw new Error("API /api/user-profile smoke failed.");
         }
     }
     catch (error) {
@@ -354,7 +375,7 @@ async function main() {
         record("runner error", false, sanitizeSmokeErrorDetail(error));
     }
     finally {
-        if (cleanupTracker.disposableUserId) {
+        if (cleanupTracker.disposableUserId && admin) {
             const cleanup = await runDisposableCleanupOnce(cleanupTracker, async (userId) => {
                 await cleanupDisposable(admin, userId, disposable?.userId || userId);
             });
@@ -376,21 +397,13 @@ async function main() {
             }
         }
 
-        mkdirSync(path.join(root, "tmp"), { recursive: true });
-        writeFileSync(
-            path.join(root, "tmp", "staging-profile-privilege-smoke-evidence.json"),
-            JSON.stringify(redactSmokePayload({
-                stagingRef: STAGING_PROFILE_PRIV_SMOKE_REF,
-                results,
-                cleanup: {
-                    attempted: cleanupTracker.cleanupAttempted,
-                    succeeded: cleanupTracker.cleanupSucceeded,
-                    error: cleanupTracker.cleanupError,
-                },
-                testFailed,
-                at: new Date().toISOString(),
-            }), null, 2),
-        );
+        writeEvidencePayload({
+            approvedPreviewOrigin,
+            verifiedApiBase,
+            deploymentIdentity,
+            cleanupTracker,
+            testFailed,
+        });
     }
 
     const hardFails = results.filter((row) => !row.ok && !row.skipped);
