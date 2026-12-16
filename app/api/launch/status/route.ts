@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { EXPECTED_STORAGE_BUCKETS, PUBLIC_LAUNCH_ROUTES, REQUIRED_LAUNCH_TABLES } from "@/lib/launch-readiness";
+import { probeLaunchTable } from "@/lib/launch-table-readiness";
 import { getErrorMessage, getPublicSiteUrl, getSupabaseServerClient } from "@/lib/server-supabase";
 
 export const runtime = "nodejs";
@@ -8,12 +9,7 @@ export const dynamic = "force-dynamic";
 async function checkTable(tableName: string) {
   try {
     const supabase = getSupabaseServerClient();
-    const { error } = await supabase.from(tableName).select("*", { count: "exact", head: true });
-    return {
-      name: tableName,
-      ok: !error,
-      message: error ? getErrorMessage(error) : "Ready",
-    };
+    return await probeLaunchTable(supabase, tableName);
   } catch (error) {
     return {
       name: tableName,
