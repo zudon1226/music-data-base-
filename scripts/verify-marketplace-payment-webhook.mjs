@@ -2,7 +2,6 @@
  * Marketplace / Connect webhook verification (Group 4 Connect scope + existing marketplace flows).
  * Usage: node scripts/verify-marketplace-payment-webhook.mjs
  */
-import { execSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,18 +38,40 @@ record("connect account.updated webhook", webhook.includes('eventType.startsWith
 record("connect capability.updated webhook", webhook.includes("capability.updated") && webhook.includes("applyConnectCapabilityWebhook"));
 record("connect transfer webhook", webhook.includes('eventType.startsWith("transfer.")'));
 record("connect payout webhook", webhook.includes('eventType.startsWith("payout."'));
-record("charge.refunded earnings reversal", webhook.includes("charge.refunded") && webhook.includes("reverseCreatorEarningsForSource"));
+record("charge.refunded entitlement + earnings", webhook.includes("revokeCompletedSalesPurchasesForStripeRefund") && webhook.includes("reverseSalesEarningsForRefundedPurchases"));
 record("earnings duplicate guard", earnings.includes("duplicate: true"));
 record("sales checkout metadata flow preserved", salesCheckout.includes("sales_pending_checkout"));
-let headWebhook = "";
-try {
-    headWebhook = execSync("git show HEAD:lib/marketplace-stripe-webhook.ts", { cwd: root, encoding: "utf8" });
-} catch {
-    headWebhook = webhook;
-}
+const SPONSOR_MARKER = "SPONSOR_CHECKOUT_FLOW";
+record("connect retry idempotency guard", webhook.includes("isConnectStatusSyncEvent") && webhook.includes("!idempotencyInserted && !isConnectStatusSyncEvent"));
+
+const chargeRefundedIdx = webhook.indexOf('if (eventType === "charge.refunded")');
+const sponsorRefundBranchIdx = chargeRefundedIdx >= 0
+    ? webhook.indexOf("if (isSponsorFlowMetadata(metadata))", chargeRefundedIdx)
+    : -1;
+const salesRevokeIdx = chargeRefundedIdx >= 0
+    ? webhook.indexOf("revokeCompletedSalesPurchasesForStripeRefund", chargeRefundedIdx)
+    : -1;
+const sponsorRefundSlice = sponsorRefundBranchIdx >= 0 && salesRevokeIdx > sponsorRefundBranchIdx
+    ? webhook.slice(sponsorRefundBranchIdx, salesRevokeIdx)
+    : "";
 record(
-    "connect handler free of sponsor checkout branch",
-    !headWebhook.includes("SPONSOR_CHECKOUT_FLOW") && headWebhook.includes("isConnectStatusSyncEvent"),
+    "charge.refunded sponsor branch before marketplace revoke",
+    chargeRefundedIdx >= 0 && sponsorRefundBranchIdx > chargeRefundedIdx && salesRevokeIdx > sponsorRefundBranchIdx,
+);
+record(
+    "sponsor refund uses handleSponsorRefund only",
+    sponsorRefundSlice.includes("handleSponsorRefund")
+        && !sponsorRefundSlice.includes("revokeCompletedSalesPurchasesForStripeRefund")
+        && !sponsorRefundSlice.includes("reverseSalesEarningsForRefundedPurchases"),
+);
+record(
+    "sponsor checkout completion preserved",
+    webhook.includes("completeSponsorPaymentFromStripeSession") && webhook.includes(SPONSOR_MARKER),
+);
+record("sponsor metadata gate helper", webhook.includes("isSponsorFlowMetadata"));
+record(
+    "connect handlers isolated from sales refund revoke",
+    webhook.indexOf("revokeCompletedSalesPurchasesForStripeRefund") > webhook.lastIndexOf('eventType.startsWith("payout.")'),
 );
 
 if (process.exitCode) {

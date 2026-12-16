@@ -29,6 +29,7 @@ function mainStatic() {
   const licenses = read("app/api/licenses/route.ts");
   const salesAuth = read("lib/sales-auth.ts");
   const catalog = read("lib/sales-catalog.ts");
+  const salesDownload = read("app/api/sales/download/route.ts");
   const page = read("app/page.tsx");
 
   record(
@@ -63,6 +64,33 @@ function mainStatic() {
   );
 
   record(
+    "sales download route purchase-bound before bytes",
+    salesDownload.includes("authorizeSalesCatalogDownload")
+      && salesDownload.includes("resolveSalesItemTrustedStoragePath")
+      && salesDownload.includes("requireAuthenticatedSalesUser")
+      && !salesDownload.includes("evaluateSongAudioPlaybackAccess"),
+  );
+
+  record(
+    "catalog stores sales download API urls not raw storage",
+    catalog.includes("buildSalesDownloadApiUrl")
+      && !catalog.includes("buildCatalogAudioApiDeliveryUrl"),
+  );
+
+  record(
+    "vault client uses purchase-bound sales download only",
+    page.includes("resolveTrustedVaultDownloadUrl")
+      && page.includes("downloadAuthenticatedMediaApiUrl")
+      && !page.includes("isCatalogAudioApiDeliveryUrl(item.downloadUrl)"),
+  );
+
+  record(
+    "sales GET remaps legacy vault download_url to /api/sales/download",
+    sales.includes("mapSalesRowWithTrustedDownloadUrl")
+      && sales.includes("resolveTrustedVaultDownloadUrl"),
+  );
+
+  record(
     "catalog ignores client price and resolves server prices",
     catalog.includes("resolveSalesCatalogItem")
       && catalog.includes("price_cents")
@@ -77,6 +105,37 @@ function mainStatic() {
       && licenses.includes("PAYMENT_CONFIRMATION_REQUIRED")
       && licenses.includes("resolveSalesCatalogItem")
       && licenses.includes("if (!resolved.item.isFree)"),
+  );
+
+  record(
+    "licenses GET filters paid rows by completed purchase_history",
+    licenses.includes("filterLicenseRowsForCompletedPurchaseEntitlement")
+      && licenses.includes("collectPaidLicensePurchaseIds")
+      && licenses.includes("purchaseLookupFailed"),
+  );
+
+  record(
+    "refund sync removes license rows on full refund",
+    read("lib/sales-refund-entitlement-sync.ts").includes("removeLicenseRowsForRefundedPurchases")
+      && read("lib/sales-refund-entitlement-sync.ts").includes("licensesRemoved"),
+  );
+
+  record(
+    "vault license download no paid synthetic PDF fallback",
+    page.includes("License requires a completed purchase")
+      && page.includes("reloadLicenseRecordsFromApi(item.userId)"),
+  );
+
+  record(
+    "beat catalog createBeatLicense blocks paid synthetic PDF",
+    page.includes("Paid beat licenses require checkout")
+      && page.includes("async function downloadLicensePdf"),
+  );
+
+  record(
+    "paid license PDF verifies entitlement via GET /api/licenses",
+    page.includes("replaceLicenseRecordsForUserFromApi")
+      && page.includes("Paid license PDF requires a completed purchase"),
   );
 
   record(

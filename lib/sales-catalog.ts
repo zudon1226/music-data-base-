@@ -3,6 +3,7 @@
  * Prices, titles, creators, and download paths come from the database — never the client.
  */
 
+import { buildSalesDownloadApiUrl } from "@/lib/sales-download-url";
 import { getErrorMessage, getSupabaseServerClient, isUuid } from "@/lib/server-supabase";
 
 export const SALES_LICENSE_TYPES = new Set(["Basic", "Premium", "Unlimited", "Exclusive"]);
@@ -105,7 +106,10 @@ export async function resolveSalesCatalogItem(input: {
         creatorName: String(data.artist || ""),
         creatorId: String(data.user_id || ""),
         coverUrl: String(data.cover_url || ""),
-        downloadUrl: String(data.audio_url || data.storage_path || ""),
+        downloadUrl: buildSalesDownloadApiUrl({
+          itemType: "song",
+          itemId: String(data.id),
+        }),
         priceCents,
         currency: "USD",
         licenseType: "",
@@ -152,7 +156,7 @@ export async function resolveSalesCatalogItem(input: {
   if (!isUuid(itemId)) return { ok: false, status: 400, error: "Invalid beat id." };
   const { data, error } = await supabase
     .from("producer_beats")
-    .select("id,title,producer_name,producer_user_id,cover_url,audio_url,storage_path,license,lease_price,exclusive_price")
+    .select("id,song_id,title,producer_name,producer_user_id,cover_url,audio_url,storage_path,license,lease_price,exclusive_price")
     .eq("id", itemId)
     .maybeSingle();
   if (error) return { ok: false, status: 500, error: getErrorMessage(error) };
@@ -168,7 +172,11 @@ export async function resolveSalesCatalogItem(input: {
       creatorName: producerName,
       creatorId: String(data.producer_user_id || ""),
       coverUrl: String(data.cover_url || ""),
-      downloadUrl: String(data.audio_url || data.storage_path || ""),
+      downloadUrl: buildSalesDownloadApiUrl({
+        itemType: "beat",
+        itemId: String(data.id),
+        licenseType,
+      }),
       priceCents,
       currency: "USD",
       licenseType,
