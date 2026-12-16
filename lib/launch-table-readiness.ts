@@ -55,19 +55,19 @@ export function classifyLaunchTableProbe(
     };
 }
 
+type LaunchTableSelectQuery = {
+    limit: (count: number) => PromiseLike<PostgrestProbeResponse>;
+};
+
 export async function probeLaunchTable(
     supabase: {
         from: (table: string) => {
-            select: (
-                columns: string,
-                options?: { head?: boolean; count?: "exact" | "planned" | "estimated" },
-            ) => PromiseLike<PostgrestProbeResponse>;
+            select: (columns: string) => LaunchTableSelectQuery;
         };
     },
     tableName: string,
 ): Promise<LaunchTableProbe> {
-    const probe = await supabase
-        .from(tableName)
-        .select("id", { head: true, count: "exact" });
+    // Non-HEAD select: missing relations surface PGRST205 on Production (HEAD + count alone did not).
+    const probe = await supabase.from(tableName).select("id").limit(1);
     return classifyLaunchTableProbe(tableName, probe);
 }
