@@ -5,6 +5,7 @@
 
 import { createStripeOneTimeCheckoutSession } from "@/lib/billing/providers/stripe-provider";
 import { isStripeLiveConfigured } from "@/lib/billing/providers/stripe-rest";
+import { stripeCustomerCheckoutLiveBlockedResult } from "@/lib/billing/stripe-safety";
 import {
     canBuyerStartPaidRingtonePurchase,
     createRingtonePurchaseIntent,
@@ -25,9 +26,6 @@ export async function startRingtoneStripeCheckout(input: StartRingtoneStripeChec
     if (!isUuid(input.buyerId) || !isUuid(input.ringtoneId)) {
         return { ok: false as const, status: 400, error: "Invalid buyer or ringtone id." };
     }
-    if (!isStripeLiveConfigured()) {
-        return { ok: false as const, status: 503, error: "Stripe checkout is not configured.", code: "STRIPE_NOT_CONFIGURED" };
-    }
     if (!(await canBuyerStartPaidRingtonePurchase(input.buyerId))) {
         return {
             ok: false as const,
@@ -35,6 +33,11 @@ export async function startRingtoneStripeCheckout(input: StartRingtoneStripeChec
             error: getPaidRingtonePurchaseUnavailableMessage(),
             code: "PURCHASING_UNAVAILABLE",
         };
+    }
+    const liveBlocked = stripeCustomerCheckoutLiveBlockedResult("Ringtone checkout");
+    if (liveBlocked) return liveBlocked;
+    if (!isStripeLiveConfigured()) {
+        return { ok: false as const, status: 503, error: "Stripe checkout is not configured.", code: "STRIPE_NOT_CONFIGURED" };
     }
 
     const intent = await createRingtonePurchaseIntent({

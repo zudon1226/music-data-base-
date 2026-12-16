@@ -28,6 +28,7 @@ import {
     getPublicBetaPaidSubscriptionCheckoutMessage,
     isPublicBetaPaidSubscriptionCheckoutLocked,
 } from "@/lib/public-beta-subscription-checkout";
+import { assertStripeCustomerCheckoutModeSafe } from "@/lib/billing/stripe-safety";
 import { ensureStripeCustomer } from "@/lib/billing/stripe-customer";
 import { resolveStripePriceIdForPlan } from "@/lib/billing/stripe-price-catalog";
 import {
@@ -187,6 +188,8 @@ export async function startSubscriptionCheckout(input: StartCheckoutInput): Prom
     if (!betaGate.ok) {
         throw new Error(betaGate.error);
     }
+
+    assertStripeCustomerCheckoutModeSafe("Paid subscription checkout");
 
     let provider;
     try {

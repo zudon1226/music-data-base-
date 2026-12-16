@@ -8,6 +8,7 @@ import {
   type StripeOneTimeCheckoutResult,
 } from "@/lib/billing/providers/stripe-provider";
 import { isStripeLiveConfigured } from "@/lib/billing/providers/stripe-rest";
+import { stripeCustomerCheckoutLiveBlockedResult } from "@/lib/billing/stripe-safety";
 import {
   catalogItemToSalesRow,
   resolveSalesCatalogItem,
@@ -253,6 +254,8 @@ export async function startPaidSalesStripeCheckout(
   if (isPublicBetaPaidSalesCheckoutLocked()) {
     return paidSalesCheckoutLockedResult();
   }
+  const liveBlocked = stripeCustomerCheckoutLiveBlockedResult("Sales checkout");
+  if (liveBlocked) return liveBlocked;
   if (!deps.isStripeConfigured()) {
     return {
       ok: false,
