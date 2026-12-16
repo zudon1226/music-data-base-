@@ -248,7 +248,8 @@ import { runDesktopVideoUpload } from "../lib/desktop-video-upload-runner";
 import { getDesktopVideoUploadCompatibilityDebug, inspectDesktopVideoFileCodecInfo } from "../lib/desktop-video-upload-codec";
 import { buildVideoUploadDebugPanelView } from "../lib/video-upload-debug-panel";
 import { refreshDesktopSupabaseSessionWhenSafe } from "../lib/desktop-upload-auth-session-guard";
-import { buildSongPublicUrl, resolveSongStoragePath } from "../lib/song-storage-path";
+import { buildSongPublicUrl, isPermanentPublicSongStorageUrl, resolveSongStoragePath } from "../lib/song-storage-path";
+import { isPrivateSongsBucketPlaybackRequired } from "../lib/song-private-bucket-policy";
 import { applyLibraryCacheToState, clearLibraryCache, readLibraryCache, serializeLibraryCache, writeLibraryCache } from "../lib/library-storage";
 import { desktopUploadFetch, resolveDesktopUploadSession } from "../lib/desktop-upload-auth";
 import { supabase } from "../lib/supabase";
@@ -3248,6 +3249,9 @@ function getAudioPlaybackUrl(song: Song | null | undefined) {
         return `/api/audio?${params.toString()}`;
     }
     if (song.audio && isPublicAudioUrl(song.audio)) {
+        if (isPrivateSongsBucketPlaybackRequired() && isPermanentPublicSongStorageUrl(song.audio)) {
+            return "";
+        }
         return song.audio;
     }
     return "";
@@ -14240,8 +14244,11 @@ function PageContent({
             }
         }
 
-        if (!publicUrl) {
+        if (!publicUrl && !isPrivateSongsBucketPlaybackRequired()) {
             throw new Error("Supabase did not return a public URL for the uploaded audio.");
+        }
+        if (isPrivateSongsBucketPlaybackRequired()) {
+            publicUrl = "";
         }
 
         setUploadProgress(88);

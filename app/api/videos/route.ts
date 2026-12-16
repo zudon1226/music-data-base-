@@ -6,6 +6,7 @@ import {
 import { readSupabaseProjectUrl } from "@/lib/supabase-config";
 import { getErrorMessage, getSupabaseLibraryClient } from "@/lib/server-supabase";
 import { getVideoPlaybackUrl } from "@/lib/canonical-video";
+import { maySynthesizePublicPlaybackUrlFromStoragePath } from "@/lib/video-private-bucket-policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +35,9 @@ function isUuid(value: string) {
 }
 
 function getSupabaseVideoPublicUrl(storagePath: string) {
+    if (!maySynthesizePublicPlaybackUrlFromStoragePath()) {
+        return "";
+    }
     const supabaseUrl = readSupabaseProjectUrl().replace(/\/+$/, "");
     const cleanPath = normalizeVideoStoragePath(storagePath);
     if (!supabaseUrl || !cleanPath) return "";

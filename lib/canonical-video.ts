@@ -224,11 +224,7 @@ export function resolveVideoPlaybackUrl(
         }
         if (isPublicSupabaseVideoUrl(candidate)) {
             if (isPrivateVideosBucketPlaybackRequired()) {
-                return {
-                    ok: true,
-                    playableUrl: candidate,
-                    source: "legacyPublicVideoUrl",
-                };
+                return null;
             }
             const fromUrl = extractStoragePathFromPublicUrl(candidate);
             const path = storagePath || normalizeVideoStoragePath(fromUrl);

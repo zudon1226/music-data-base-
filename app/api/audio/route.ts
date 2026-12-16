@@ -11,6 +11,7 @@ import {
     normalizeSongStoragePath,
     SONGS_BUCKET,
 } from "@/lib/song-storage-path";
+import { isPrivateSongsBucketPlaybackRequired } from "@/lib/song-private-bucket-policy";
 import { getErrorMessage, getSupabaseServerClient } from "@/lib/server-supabase";
 import { readSupabaseProjectUrl } from "@/lib/supabase-config";
 
@@ -35,20 +36,6 @@ async function downloadFromStorage(path: string) {
         normalizedPath,
         data,
         error,
-    };
-}
-
-async function fetchPublicSongBlob(storagePath: string) {
-    const publicUrl = `${readSupabaseProjectUrl()}/storage/v1/object/public/${SONGS_BUCKET}/${encodeSongStoragePath(storagePath)}`;
-    const response = await fetch(publicUrl, { cache: "no-store" });
-    if (!response.ok) {
-        return { error: `Public audio URL fetch failed with HTTP ${response.status}.` };
-    }
-    const data = await response.blob();
-    return {
-        data,
-        contentType: response.headers.get("content-type") || getContentType(storagePath),
-        publicUrl,
     };
 }
 
@@ -88,15 +75,19 @@ async function resolveAudioDownload(storagePath: string): Promise<AudioDownloadR
         }
         lastError = download.error ? getErrorMessage(download.error) : lastError;
 
-        const publicFetch = await fetchPublicSongBlob(candidate);
-        if (!("error" in publicFetch)) {
-            return {
-                storagePath: candidate,
-                data: publicFetch.data,
-                contentType: publicFetch.contentType,
-            };
+        if (!isPrivateSongsBucketPlaybackRequired()) {
+            const publicUrl = `${readSupabaseProjectUrl()}/storage/v1/object/public/${SONGS_BUCKET}/${encodeSongStoragePath(candidate)}`;
+            const response = await fetch(publicUrl, { cache: "no-store" });
+            if (response.ok) {
+                const data = await response.blob();
+                return {
+                    storagePath: candidate,
+                    data,
+                    contentType: response.headers.get("content-type") || getContentType(candidate),
+                };
+            }
+            lastError = `Public audio URL fetch failed with HTTP ${response.status}.`;
         }
-        lastError = publicFetch.error || lastError;
     }
 
     return { error: lastError, storagePath: normalized, status: 500 };
