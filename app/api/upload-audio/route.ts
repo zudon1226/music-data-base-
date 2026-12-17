@@ -11,6 +11,10 @@ import { requireUploadAllowedForUserId, uploadLockJsonBody } from "@/lib/upload-
 import { recordServerPlatformError } from "@/lib/platform-error-reporting";
 import { getErrorMessage, getSupabaseServerClient } from "@/lib/server-supabase";
 import { buildSongPublicUrl } from "@/lib/song-storage-path";
+import {
+    isPrivateSongsBucketPlaybackRequired,
+    resolvePersistedAudioUrlForUpload,
+} from "@/lib/song-private-bucket-policy";
 import { readSupabaseProjectUrl } from "@/lib/supabase-config";
 
 export const runtime = "nodejs";
@@ -65,6 +69,9 @@ function normalizeStoragePath(path: string) {
 }
 
 function getPublicSongUrl(supabase: ReturnType<typeof getSupabaseServerClient>, storagePath: string) {
+    if (isPrivateSongsBucketPlaybackRequired()) {
+        return "";
+    }
     const normalizedPath = normalizeStoragePath(storagePath);
     const fromClient = supabase.storage.from(SONGS_BUCKET).getPublicUrl(normalizedPath).data.publicUrl;
     if (fromClient?.includes(".supabase.co/storage/")) {
@@ -286,7 +293,8 @@ async function handleSaveSongMetadata(request: Request, body: Record<string, unk
     if (!storagePath) {
         return jsonResponse({ error: "storagePath is required after the Storage upload completes." }, 400);
     }
-    if (!publicUrl) {
+    const persistedAudioUrl = resolvePersistedAudioUrlForUpload(storagePath, publicUrl);
+    if (!isPrivateSongsBucketPlaybackRequired() && !persistedAudioUrl) {
         return jsonResponse({ error: "publicUrl is required after the Storage upload completes." }, 400);
     }
 
@@ -315,7 +323,7 @@ async function handleSaveSongMetadata(request: Request, body: Record<string, unk
         album_id: albumId || null,
         category,
         type,
-        audio_url: publicUrl,
+        audio_url: persistedAudioUrl,
         storage_path: folderCheck.storagePath,
         cover_url: coverUrl,
         avatar_url: coverUrl,

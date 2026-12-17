@@ -7,6 +7,7 @@ import {
     normalizeProducerAccountType,
 } from "@/lib/producers-save-account-role-authorize";
 import { requireUploadAllowedForUserId, uploadLockJsonBody } from "@/lib/upload-lock-server";
+import { resolveTrustedProducerBeatAudioFields } from "@/lib/producer-beat-audio-metadata";
 import { getErrorMessage, getSupabaseLibraryClient, getSupabaseServerClient, isPlatformOwnerUserId, isUuid as isRowUuid } from "@/lib/server-supabase";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -254,7 +255,7 @@ export async function POST(request: Request) {
             }
             const { data: beatSong, error: beatSongError } = await supabase
                 .from("songs")
-                .select("id,user_id")
+                .select("id,user_id,storage_path,audio_url")
                 .eq("id", songId)
                 .maybeSingle();
             if (beatSongError) {
@@ -292,6 +293,21 @@ export async function POST(request: Request) {
             if (existingSongBeat && String(existingSongBeat.producer_user_id || "") !== producerUserId) {
                 return jsonResponse({ error: "This song's beat belongs to another producer." }, 403);
             }
+            const trustedAudio = resolveTrustedProducerBeatAudioFields(
+                {
+                    id: String(beatSong.id),
+                    user_id: beatSong.user_id as string | null,
+                    storage_path: beatSong.storage_path as string | null,
+                    audio_url: beatSong.audio_url as string | null,
+                },
+                {
+                    storagePath: String(body.storagePath || "").trim(),
+                    audioUrl: String(body.audioUrl || "").trim(),
+                },
+            );
+            if (!trustedAudio.ok) {
+                return jsonResponse({ error: trustedAudio.error }, 400);
+            }
             const row = {
                 id: existingSongBeat?.id ? String(existingSongBeat.id) : (String(body.id || "").trim() || safeRandomUUID()),
                 song_id: songId,
@@ -301,8 +317,8 @@ export async function POST(request: Request) {
                 title,
                 category: String(body.category || "").trim() || "Beats",
                 cover_url: String(body.cover || "").trim(),
-                audio_url: String(body.audioUrl || "").trim(),
-                storage_path: String(body.storagePath || "").trim(),
+                audio_url: trustedAudio.audio_url,
+                storage_path: trustedAudio.storage_path,
                 license: normalizeLicense(body.license),
                 lease_price: Math.max(0, Number(body.leasePrice) || 0),
                 exclusive_price: Math.max(0, Number(body.exclusivePrice) || 0),

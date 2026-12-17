@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import {
+  collectPaidLicensePurchaseIds,
+  filterLicenseRowsForCompletedPurchaseEntitlement,
+} from "@/lib/license-pdf-entitlement";
 import { requireAuthenticatedSalesUser } from "@/lib/sales-auth";
 import { normalizeSalesLicenseType, resolveSalesCatalogItem } from "@/lib/sales-catalog";
 import { getErrorMessage, getSupabaseServerClient, isUuid } from "@/lib/server-supabase";
@@ -59,8 +63,58 @@ export async function GET(request: Request) {
       console.error("[api/licenses] load failed:", error);
       return jsonResponse({ licenses: [], error: error.message || getErrorMessage(error) }, 500);
     }
+
+    const licenseRows = (data || []) as Record<string, unknown>[];
+    const paidPurchaseIds = collectPaidLicensePurchaseIds(
+      licenseRows.map((row) => ({
+        user_id: String(row.user_id || ""),
+        transaction_id: String(row.transaction_id || ""),
+        price_cents: Number(row.price_cents || 0),
+      })),
+    );
+
+    let purchaseLookupFailed = false;
+    let purchases: { id: string; user_id: string; status: string }[] = [];
+    if (paidPurchaseIds.length) {
+      const purchaseResult = await supabase
+        .from("purchase_history")
+        .select("id,user_id,status")
+        .eq("user_id", userId)
+        .in("id", paidPurchaseIds);
+      if (purchaseResult.error) {
+        console.error("[api/licenses] purchase entitlement lookup failed:", purchaseResult.error);
+        purchaseLookupFailed = true;
+      }
+      else {
+        purchases = (purchaseResult.data || []) as { id: string; user_id: string; status: string }[];
+      }
+    }
+
+    const normalized = licenseRows.map((row) => ({
+      user_id: String(row.user_id || ""),
+      transaction_id: String(row.transaction_id || ""),
+      price_cents: Number(row.price_cents || 0),
+    }));
+
+    const filtered = filterLicenseRowsForCompletedPurchaseEntitlement({
+      rows: normalized,
+      userId,
+      purchases,
+      purchaseLookupFailed,
+    });
+
+    const entitledLicenseRows = licenseRows.filter((_, index) => {
+      const key = normalized[index];
+      return filtered.rows.some(
+        (visibleRow) =>
+          visibleRow.user_id === key.user_id
+          && visibleRow.transaction_id === key.transaction_id
+          && visibleRow.price_cents === key.price_cents,
+      );
+    });
+
     return jsonResponse({
-      licenses: (data || []).map((row) => mapLicenseRow(row as Record<string, unknown>)),
+      licenses: entitledLicenseRows.map((row) => mapLicenseRow(row)),
     });
   } catch (error) {
     console.error("[api/licenses] load failed:", error);

@@ -1,5 +1,12 @@
 import { readSupabaseProjectUrl as readSelectedSupabaseProjectUrl } from "./supabase-config";
-import { resolveVideoPlaybackUrl as resolveCanonicalPlaybackUrl } from "./canonical-video";
+import { isPublicSupabaseVideoUrl, resolveVideoPlaybackUrl as resolveCanonicalPlaybackUrl } from "./canonical-video";
+import {
+    extractSongStoragePathFromPublicUrl,
+    isPermanentPublicSongStorageUrl,
+    SONGS_BUCKET as SONGS_BUCKET_ID,
+} from "./song-storage-path";
+import { isPrivateSongsBucketPlaybackRequired } from "./song-private-bucket-policy";
+import { isPrivateVideosBucketPlaybackRequired } from "./video-private-bucket-policy";
 
 export type MediaQueueType = "song" | "video";
 
@@ -59,7 +66,7 @@ export type NormalizeSongResult = {
 };
 
 const VIDEOS_BUCKET = "videos";
-const SONGS_BUCKET = "songs";
+const SONGS_BUCKET = SONGS_BUCKET_ID;
 
 function clean(value: unknown) {
     return typeof value === "string" ? value.trim() : "";
@@ -186,9 +193,14 @@ export function resolveVideoPlayableUrl(input: Record<string, unknown>): {
         };
     }
 
+    const videoBucketPrivate = isPrivateVideosBucketPlaybackRequired();
+
     // Fallback: keep any durable non-blocked HTTP URL so enqueue never loses a valid videoUrl.
     for (const candidate of urlKeys.map((key) => clean(input[key])).filter(Boolean)) {
         if (isUploadApiUrl(candidate) || candidate.startsWith("blob:") || candidate.startsWith("data:")) {
+            continue;
+        }
+        if (videoBucketPrivate && isPublicSupabaseVideoUrl(candidate)) {
             continue;
         }
         if (isHttpUrl(candidate) || candidate.startsWith("/")) {
@@ -204,7 +216,7 @@ export function resolveVideoPlayableUrl(input: Record<string, unknown>): {
         }
     }
 
-    if (storagePath) {
+    if (storagePath && !videoBucketPrivate) {
         const publicUrl = publicUrlFromStoragePath(storagePath, VIDEOS_BUCKET);
         if (publicUrl) {
             return { playableUrl: publicUrl, storagePath, sourceUrls };
@@ -236,30 +248,40 @@ export function resolveSongPlayableUrl(input: Record<string, unknown>): {
         "file_url",
     ].map((key) => clean(input[key])).filter(Boolean);
 
+    const songsBucketPrivate = isPrivateSongsBucketPlaybackRequired();
+
     for (const candidate of candidates) {
         if (isUploadApiUrl(candidate) || candidate.startsWith("blob:") || candidate.startsWith("data:")) {
             continue;
         }
+        if (songsBucketPrivate && isPermanentPublicSongStorageUrl(candidate)) {
+            const fromPublic = extractSongStoragePathFromPublicUrl(candidate);
+            if (fromPublic) storagePath = normalizeStoragePath(fromPublic, SONGS_BUCKET);
+            continue;
+        }
         if (!storagePath) {
-            const fromPublic = extractStoragePathFromPublicUrl(candidate, SONGS_BUCKET);
+            const fromPublic = extractSongStoragePathFromPublicUrl(candidate)
+                || extractStoragePathFromPublicUrl(candidate, SONGS_BUCKET);
             if (fromPublic) storagePath = normalizeStoragePath(fromPublic, SONGS_BUCKET);
         }
-        if (isHttpUrl(candidate) || candidate.startsWith("/")) {
+        if (candidate.startsWith("/api/audio?")) {
+            return { playableUrl: candidate, storagePath: storagePath || null };
+        }
+        if ((isHttpUrl(candidate) || candidate.startsWith("/")) && !songsBucketPrivate) {
             return { playableUrl: candidate, storagePath: storagePath || null };
         }
     }
 
     if (storagePath) {
-        // Songs often play via /api/audio; keep storage path and a public fallback URL.
-        const publicUrl = publicUrlFromStoragePath(storagePath, SONGS_BUCKET);
+        const params = new URLSearchParams({ path: storagePath });
         const songId = clean(input.id);
         if (songId && isUuid(songId)) {
-            return {
-                playableUrl: `/api/audio?path=${encodeURIComponent(storagePath)}&songId=${encodeURIComponent(songId)}`,
-                storagePath,
-            };
+            params.set("songId", songId);
         }
-        return { playableUrl: publicUrl || "", storagePath };
+        return {
+            playableUrl: `/api/audio?${params.toString()}`,
+            storagePath,
+        };
     }
 
     return { playableUrl: "", storagePath: null };

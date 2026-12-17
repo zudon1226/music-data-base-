@@ -248,7 +248,12 @@ import { runDesktopVideoUpload } from "../lib/desktop-video-upload-runner";
 import { getDesktopVideoUploadCompatibilityDebug, inspectDesktopVideoFileCodecInfo } from "../lib/desktop-video-upload-codec";
 import { buildVideoUploadDebugPanelView } from "../lib/video-upload-debug-panel";
 import { refreshDesktopSupabaseSessionWhenSafe } from "../lib/desktop-upload-auth-session-guard";
-import { buildSongPublicUrl, resolveSongStoragePath } from "../lib/song-storage-path";
+import { isCatalogAudioApiDeliveryUrl } from "../lib/catalog-audio-delivery-url";
+import { downloadAuthenticatedMediaApiUrl } from "../lib/catalog-audio-download-client";
+import { buildSalesDownloadApiUrl, isSalesDownloadApiUrl } from "../lib/sales-download-url";
+import { resolveTrustedVaultDownloadUrl } from "../lib/sales-vault-download-url";
+import { buildSongPublicUrl, isPermanentPublicSongStorageUrl, resolveSongStoragePath } from "../lib/song-storage-path";
+import { isPrivateSongsBucketPlaybackRequired } from "../lib/song-private-bucket-policy";
 import { applyLibraryCacheToState, clearLibraryCache, readLibraryCache, serializeLibraryCache, writeLibraryCache } from "../lib/library-storage";
 import { desktopUploadFetch, resolveDesktopUploadSession } from "../lib/desktop-upload-auth";
 import { supabase } from "../lib/supabase";
@@ -1423,6 +1428,12 @@ function normalizeSalesCartItem(value: unknown): SalesCartItem | null {
     const itemType = normalizeSalesItemType(record.itemType || record.item_type);
     if (!userId || !itemId)
         return null;
+    const trustedDownload = resolveTrustedVaultDownloadUrl({
+        itemType,
+        itemId,
+        licenseType: record.licenseType || record.license_type,
+        storedDownloadUrl: String(record.downloadUrl || record.download_url || ""),
+    });
     return {
         id: String(record.id || `${userId}-${itemType}-${itemId}`),
         userId,
@@ -1431,7 +1442,7 @@ function normalizeSalesCartItem(value: unknown): SalesCartItem | null {
         title: String(record.title || "Untitled"),
         creatorName: String(record.creatorName || record.creator_name || ""),
         cover: String(record.cover || record.cover_url || BRAND_LOGO),
-        downloadUrl: String(record.downloadUrl || record.download_url || ""),
+        downloadUrl: trustedDownload.ok ? trustedDownload.downloadUrl : "",
         priceCents: Math.max(0, Number(record.priceCents || record.price_cents || 0)),
         currency: String(record.currency || "USD"),
         addedAt: String(record.addedAt || record.created_at || new Date().toISOString()),
@@ -1451,6 +1462,12 @@ function normalizePurchaseHistoryItem(value: unknown): PurchaseHistoryItem | nul
     if (!userId || !itemId)
         return null;
     const statusValue = String(record.status || "completed");
+    const trustedDownload = resolveTrustedVaultDownloadUrl({
+        itemType,
+        itemId,
+        licenseType: record.licenseType || record.license_type,
+        storedDownloadUrl: String(record.downloadUrl || record.download_url || ""),
+    });
     return {
         id: String(record.id || createToastId()),
         userId,
@@ -1459,7 +1476,7 @@ function normalizePurchaseHistoryItem(value: unknown): PurchaseHistoryItem | nul
         title: String(record.title || "Untitled"),
         creatorName: String(record.creatorName || record.creator_name || ""),
         cover: String(record.cover || record.cover_url || BRAND_LOGO),
-        downloadUrl: String(record.downloadUrl || record.download_url || ""),
+        downloadUrl: trustedDownload.ok ? trustedDownload.downloadUrl : "",
         priceCents: Math.max(0, Number(record.priceCents || record.price_cents || 0)),
         currency: String(record.currency || "USD"),
         status: statusValue === "pending" || statusValue === "refunded" ? statusValue : "completed",
@@ -1479,6 +1496,12 @@ function normalizeDownloadVaultItem(value: unknown): DownloadVaultItem | null {
     const itemType = normalizeSalesItemType(record.itemType || record.item_type);
     if (!userId || !itemId)
         return null;
+    const trustedDownload = resolveTrustedVaultDownloadUrl({
+        itemType,
+        itemId,
+        licenseType: record.licenseType || record.license_type,
+        storedDownloadUrl: String(record.downloadUrl || record.download_url || ""),
+    });
     return {
         id: String(record.id || createToastId()),
         userId,
@@ -1488,7 +1511,7 @@ function normalizeDownloadVaultItem(value: unknown): DownloadVaultItem | null {
         title: String(record.title || "Untitled"),
         creatorName: String(record.creatorName || record.creator_name || ""),
         cover: String(record.cover || record.cover_url || BRAND_LOGO),
-        downloadUrl: String(record.downloadUrl || record.download_url || ""),
+        downloadUrl: trustedDownload.ok ? trustedDownload.downloadUrl : "",
         priceCents: Math.max(0, Number(record.priceCents || record.price_cents || 0)),
         currency: String(record.currency || "USD"),
         addedAt: String(record.addedAt || record.created_at || new Date().toISOString()),
@@ -3248,6 +3271,9 @@ function getAudioPlaybackUrl(song: Song | null | undefined) {
         return `/api/audio?${params.toString()}`;
     }
     if (song.audio && isPublicAudioUrl(song.audio)) {
+        if (isPrivateSongsBucketPlaybackRequired() && isPermanentPublicSongStorageUrl(song.audio)) {
+            return "";
+        }
         return song.audio;
     }
     return "";
@@ -4841,6 +4867,17 @@ function PageContent({
                 .slice(0, 200);
         });
     }, []);
+    const replaceLicenseRecordsForUserFromApi = useCallback((userId: string, licenses: unknown[]) => {
+        const records = Array.isArray(licenses)
+            ? licenses.map((record) => normalizeLicenseRecord(record)).filter((record): record is LicenseRecord => Boolean(record))
+            : [];
+        setLicenseRecords((previous) => {
+            const retained = previous.filter((record) => record.userId !== userId);
+            return [...retained, ...records]
+                .sort((a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime())
+                .slice(0, 200);
+        });
+    }, [normalizeLicenseRecord]);
     const reloadLicenseRecordsFromApi = useCallback(async (userId: string) => {
         try {
             const response = await desktopActionFetch(`/api/licenses?userId=${encodeURIComponent(userId)}`, {
@@ -4852,16 +4889,12 @@ function PageContent({
                 console.error("LICENSE HISTORY LOAD ERROR", result.error || response.statusText);
                 return;
             }
-            const records = Array.isArray(result.licenses)
-                ? result.licenses.map((record) => normalizeLicenseRecord(record)).filter((record): record is LicenseRecord => Boolean(record))
-                : [];
-            if (records.length > 0)
-                mergeLicenseRecords(records);
+            replaceLicenseRecordsForUserFromApi(userId, result.licenses || []);
         }
         catch (error) {
             console.error("LICENSE HISTORY LOAD ERROR", error);
         }
-    }, [desktopActionFetch, mergeLicenseRecords, normalizeLicenseRecord]);
+    }, [desktopActionFetch, replaceLicenseRecordsForUserFromApi]);
     const saveLicenseRecordToApi = useCallback(async (record: LicenseRecord) => {
         try {
             const response = await desktopActionFetch("/api/licenses", {
@@ -10520,14 +10553,17 @@ function PageContent({
             return release.releaseType;
         return null;
     }
-    function getMarketplaceDownloadUrl(release: MarketplaceRelease) {
-        if (release.releaseType === "song")
-            return (release.item as Song).audio || "";
-        if (release.releaseType === "beat")
-            return (release.item as ProducerBeat).audioUrl || "";
+    function getMarketplaceDownloadUrl(release: MarketplaceRelease, beatLicenseType?: LicenseType) {
+        if (release.releaseType === "song") {
+            return buildSalesDownloadApiUrl({ itemType: "song", itemId: release.id });
+        }
+        if (release.releaseType === "beat") {
+            const beat = release.item as ProducerBeat;
+            const licenseType = beatLicenseType || getSelectedBeatLicense(beat);
+            return buildSalesDownloadApiUrl({ itemType: "beat", itemId: beat.id, licenseType });
+        }
         if (release.releaseType === "album") {
-            const album = release.item as ResolvedAlbum;
-            return album.songs[0]?.audio || album.videos[0]?.url || "";
+            return buildSalesDownloadApiUrl({ itemType: "album", itemId: release.id });
         }
         return "";
     }
@@ -10594,7 +10630,7 @@ function PageContent({
             title: release.title,
             creatorName: itemType === "beat" ? release.producerName || release.creatorName : release.creatorName,
             cover: release.cover,
-            downloadUrl: getMarketplaceDownloadUrl(release),
+            downloadUrl: getMarketplaceDownloadUrl(release, beatLicenseType),
             priceCents,
             currency: "USD",
             addedAt: new Date().toISOString(),
@@ -10850,12 +10886,22 @@ function PageContent({
         void reloadSalesFromApi(user.id);
         void reloadLicenseRecordsFromApi(user.id);
     }
-    function openDownloadVaultItem(item: DownloadVaultItem) {
-        if (!item.downloadUrl) {
-            showToast("Download package is being prepared for this item.", "info");
+    async function openDownloadVaultItem(item: DownloadVaultItem) {
+        const resolved = resolveTrustedVaultDownloadUrl({
+            itemType: item.itemType,
+            itemId: item.itemId,
+            licenseType: item.licenseType,
+            storedDownloadUrl: item.downloadUrl,
+        });
+        if (!resolved.ok || !resolved.downloadUrl) {
+            showToast(resolved.error || "Download requires a refreshed purchase record. Reload sales or complete checkout again.", "error");
             return;
         }
-        window.open(item.downloadUrl, "_blank", "noopener,noreferrer");
+        const session = (await supabase.auth.getSession()).data.session;
+        const result = await downloadAuthenticatedMediaApiUrl({ apiUrl: resolved.downloadUrl, session });
+        if (!result.ok) {
+            showToast(result.error || "Download failed.", "error");
+        }
     }
     function downloadVaultLicense(item: DownloadVaultItem) {
         if (item.itemType !== "beat" || !item.licenseType) {
@@ -10868,6 +10914,11 @@ function PageContent({
             downloadLicensePdf(record);
             return;
         }
+        if ((item.priceCents ?? 0) > 0) {
+            showToast("License requires a completed purchase. Reload licenses from your account.", "error");
+            void reloadLicenseRecordsFromApi(item.userId);
+            return;
+        }
         const beat = producerBeats.find((producerBeat) => producerBeat.id === item.itemId);
         if (!beat) {
             showToast("License details are still being prepared.", "info");
@@ -10875,7 +10926,7 @@ function PageContent({
         }
         downloadLicensePdf({
             ...buildBeatLicenseRecord(beat, item.licenseType, item.licenseId || createRecordId()),
-            priceCents: item.priceCents ?? getBeatLicensePriceCents(beat, item.licenseType),
+            priceCents: 0,
             terms: item.licenseTerms && item.licenseTerms.length > 0 ? item.licenseTerms : getBeatLicenseTerms(item.licenseType, beat),
             pdfFileName: item.licensePdfFileName || getBeatLicensePdfFileName(beat, item.licenseType),
         });
@@ -10924,7 +10975,36 @@ function PageContent({
     function escapePdfText(value: string) {
         return value.replace(/[^\x20-\x7E]/g, "?").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
     }
-    function downloadLicensePdf(record: LicenseRecord) {
+    async function downloadLicensePdf(record: LicenseRecord) {
+        const userId = record.userId || user?.id || "";
+        const transactionId = String(record.transactionId || "").trim();
+        const paidPurchaseBound = record.priceCents > 0 && transactionId && !transactionId.toLowerCase().startsWith("free-");
+        if (paidPurchaseBound && userId) {
+            try {
+                const response = await desktopActionFetch(`/api/licenses?userId=${encodeURIComponent(userId)}`, {
+                    cache: "no-store",
+                    requireAuth: true,
+                });
+                const result = await response.json().catch(() => ({})) as { licenses?: unknown[]; error?: string };
+                if (!response.ok) {
+                    showToast("Could not verify license entitlement.", "error");
+                    return;
+                }
+                replaceLicenseRecordsForUserFromApi(userId, result.licenses || []);
+                const entitled = (Array.isArray(result.licenses) ? result.licenses : [])
+                    .map((row) => normalizeLicenseRecord(row))
+                    .find((row) => row && row.id === record.id);
+                if (!entitled) {
+                    showToast("Paid license PDF requires a completed purchase on your account.", "error");
+                    return;
+                }
+                record = entitled;
+            }
+            catch {
+                showToast("Could not verify license entitlement.", "error");
+                return;
+            }
+        }
         const lines = [
             "Music Data Base License Agreement",
             `License ID: ${record.id}`,
@@ -10975,24 +11055,40 @@ function PageContent({
             return;
         }
         const priceCents = getBeatLicensePriceCents(beat, licenseType);
-        const record = buildBeatLicenseRecord(beat, licenseType);
-        setLicenseRecords((previous) => [record, ...previous.filter((item) => !(item.userId === record.userId && item.beatId === record.beatId && item.licenseType === record.licenseType))].slice(0, 200));
+        if (priceCents > 0) {
+            const entitled = visibleLicenseRecords.find((license) => license.beatId === beat.id
+                && license.licenseType === licenseType
+                && license.priceCents > 0
+                && String(license.transactionId || "").trim()
+                && !String(license.transactionId || "").trim().toLowerCase().startsWith("free-"));
+            if (entitled) {
+                void downloadLicensePdf(entitled);
+                return;
+            }
+            showToast("Paid beat licenses require checkout. Add to cart and complete purchase, then reload licenses.", "error");
+            void reloadLicenseRecordsFromApi(user.id);
+            return;
+        }
+        const record = {
+            ...buildBeatLicenseRecord(beat, licenseType, createRecordId()),
+            priceCents: 0,
+        };
         void saveLicenseRecordToApi(record);
         addMonetizationTransaction({
             itemId: beat.id,
             itemType: "beat",
             itemTitle: beat.title,
             transactionType: "license",
-            amountCents: priceCents,
+            amountCents: 0,
             currency: "USD",
-            status: priceCents === 0 ? "succeeded" : "pending",
+            status: "succeeded",
             creatorType: "producer",
             creatorName: beat.producerName,
         });
         void updateProducerBeat(beat, {
             leases: beat.leases + 1,
         });
-        downloadLicensePdf(record);
+        void downloadLicensePdf(record);
         showToast(`${licenseType} license PDF generated.`, "success");
     }
     function getCreatorTransactionRevenueCents(creatorType: "artist" | "producer") {
@@ -14240,8 +14336,11 @@ function PageContent({
             }
         }
 
-        if (!publicUrl) {
+        if (!publicUrl && !isPrivateSongsBucketPlaybackRequired()) {
             throw new Error("Supabase did not return a public URL for the uploaded audio.");
+        }
+        if (isPrivateSongsBucketPlaybackRequired()) {
+            publicUrl = "";
         }
 
         setUploadProgress(88);
@@ -15983,11 +16082,7 @@ function PageContent({
             playSong(linkedSong);
             return;
         }
-        if (!beat.audioUrl) {
-            showToast("Beat audio is not available yet.", "info");
-            return;
-        }
-        playSong({
+        const syntheticSong: Song = {
             id: beat.songId || beat.id,
             title: beat.title,
             artist: beat.producerName,
@@ -16006,7 +16101,12 @@ function PageContent({
             audio: beat.audioUrl,
             audioPath: beat.storagePath,
             ownerId: beat.producerUserId,
-        });
+        };
+        if (!getAudioPlaybackUrl(syntheticSong)) {
+            showToast("Beat audio is not available yet.", "info");
+            return;
+        }
+        playSong(syntheticSong);
     }
     function playMarketplaceRelease(release: MarketplaceRelease) {
         if (release.releaseType === "song") {

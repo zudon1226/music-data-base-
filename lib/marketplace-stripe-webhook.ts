@@ -199,15 +199,31 @@ export async function processMarketplaceStripeWebhook(rawBody: string, signature
             return { ok: true as const, ignored: true, eventType, reason: "Missing sponsor application on refund." };
         }
 
-        const { reverseCreatorEarningsForSource } = await import("@/lib/creator-earnings-reversal");
-        const purchaseId = String(metadata.purchaseId || metadata.purchaseIds?.split(",")?.[0] || "").trim();
-        if (purchaseId) {
-            const reversed = await reverseCreatorEarningsForSource({
-                sourceId: purchaseId,
-                reason: "charge.refunded",
-                providerEventId: eventId,
-            });
-            return { ok: true as const, eventType, reversed: reversed.reversed };
+        const {
+            revokeCompletedSalesPurchasesForStripeRefund,
+            reverseSalesEarningsForRefundedPurchases,
+            parseTrustedSalesPurchaseIdsFromMetadata,
+        } = await import("@/lib/sales-refund-entitlement-sync");
+        const entitlement = await revokeCompletedSalesPurchasesForStripeRefund({
+            chargeObject: object,
+            metadata,
+            providerEventId: eventId,
+        });
+        const purchaseIdsForEarnings = entitlement.purchaseIds?.length
+            ? entitlement.purchaseIds
+            : parseTrustedSalesPurchaseIdsFromMetadata(metadata).slice(0, 1);
+        const reversed = await reverseSalesEarningsForRefundedPurchases(purchaseIdsForEarnings, eventId);
+        if (entitlement.revoked || entitlement.idempotent || reversed > 0 || purchaseIdsForEarnings.length) {
+            return {
+                ok: true as const,
+                eventType,
+                flow: "marketplace_sales_refund",
+                revokedPurchases: entitlement.revoked || 0,
+                purchaseIds: entitlement.purchaseIds || [],
+                reversed,
+                skippedPartial: Boolean(entitlement.skipped),
+                ignored: Boolean(entitlement.ignored),
+            };
         }
         return { ok: true as const, ignored: true, eventType, reason: "No purchase metadata on refund." };
     }

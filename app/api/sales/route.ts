@@ -11,6 +11,7 @@ import {
   normalizeSalesLicenseType,
   resolveSalesCatalogItem,
 } from "@/lib/sales-catalog";
+import { resolveTrustedVaultDownloadUrl } from "@/lib/sales-vault-download-url";
 import { getErrorMessage, getSupabaseServerClient, isUuid } from "@/lib/server-supabase";
 import { safeRandomUUID } from "@/lib/safe-random-uuid";
 
@@ -65,6 +66,20 @@ function mapSalesRow(row: Record<string, unknown>) {
   };
 }
 
+function mapSalesRowWithTrustedDownloadUrl(row: Record<string, unknown>) {
+  const mapped = mapSalesRow(row);
+  const resolved = resolveTrustedVaultDownloadUrl({
+    itemType: mapped.itemType,
+    itemId: mapped.itemId,
+    licenseType: mapped.licenseType,
+    storedDownloadUrl: mapped.downloadUrl,
+  });
+  return {
+    ...mapped,
+    downloadUrl: resolved.ok ? resolved.downloadUrl : "",
+  };
+}
+
 function claimedUserIdFromBody(body: Record<string, unknown>) {
   return String(body.userId || body.user_id || body.buyerId || body.purchaserId || "").trim();
 }
@@ -93,9 +108,9 @@ export async function GET(request: Request) {
       return jsonResponse({ error: getErrorMessage(firstError), cartItems: [], purchases: [], vaultItems: [] }, 500);
     }
     return jsonResponse({
-      cartItems: (cartResult.data || []).map((row) => mapSalesRow(row as Record<string, unknown>)),
-      purchases: (purchaseResult.data || []).map((row) => mapSalesRow(row as Record<string, unknown>)),
-      vaultItems: (vaultResult.data || []).map((row) => mapSalesRow(row as Record<string, unknown>)),
+      cartItems: (cartResult.data || []).map((row) => mapSalesRowWithTrustedDownloadUrl(row as Record<string, unknown>)),
+      purchases: (purchaseResult.data || []).map((row) => mapSalesRowWithTrustedDownloadUrl(row as Record<string, unknown>)),
+      vaultItems: (vaultResult.data || []).map((row) => mapSalesRowWithTrustedDownloadUrl(row as Record<string, unknown>)),
     });
   } catch (error) {
     console.error("[api/sales] load failed:", error);

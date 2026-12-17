@@ -129,6 +129,15 @@ export async function completePendingSalesFromStripeSession(input: {
 
     const rows = (pendingRows || []) as PendingSaleRow[];
     if (!rows.length) {
+        const { data: refundedBlock } = await supabase
+            .from(PURCHASE_TABLE)
+            .select("id")
+            .eq("user_id", input.userId)
+            .eq("status", "refunded")
+            .in("id", input.purchaseIds);
+        if (refundedBlock?.length) {
+            return { ok: true as const, duplicate: true, completedCount: 0, blockedRefunded: true };
+        }
         return { ok: true as const, duplicate: true, completedCount: 0 };
     }
 

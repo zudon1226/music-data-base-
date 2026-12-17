@@ -69,3 +69,18 @@ export function buildSongPublicUrl(storagePath: string) {
     const projectUrl = readSupabaseProjectUrl().replace(/\/+$/, "");
     return `${projectUrl}${SONGS_PUBLIC_PATH_MARKER}${encodeSongStoragePath(normalizedPath)}`;
 }
+
+export function isPermanentPublicSongStorageUrl(value: string | null | undefined) {
+    const clean = String(value || "").trim();
+    if (!clean) {
+        return false;
+    }
+    try {
+        const url = new URL(clean);
+        return url.hostname.endsWith(".supabase.co")
+            && url.pathname.includes(SONGS_PUBLIC_PATH_MARKER);
+    }
+    catch {
+        return clean.includes(SONGS_PUBLIC_PATH_MARKER);
+    }
+}

@@ -1,5 +1,6 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -40,6 +41,21 @@ function probe() {
         globalThis.__mdbProducersRouteProbe = { writes: [] };
     }
     return globalThis.__mdbProducersRouteProbe;
+}
+
+function transpileTypeScriptModule(filePath) {
+    const source = readFileSync(filePath, "utf8");
+    const { outputText } = ts.transpileModule(source, {
+        compilerOptions: {
+            module: ts.ModuleKind.ESNext,
+            target: ts.ScriptTarget.ES2022,
+            moduleResolution: ts.ModuleResolutionKind.Bundler,
+            esModuleInterop: true,
+            jsx: ts.JsxEmit.ReactJSX,
+        },
+        fileName: filePath,
+    });
+    return outputText;
 }
 
 function chain(table, readResult = { data: null, error: null }) {
@@ -259,6 +275,15 @@ export async function load(url, context, nextLoad) {
         if (normalized.endsWith(suffix)) {
             return { format: "module", source, shortCircuit: true };
         }
+    }
+    if (!String(url).startsWith("file:")) return nextLoad(url, context);
+    const filePath = fileURLToPath(url);
+    if (/\.(tsx?|mts)$/i.test(filePath)) {
+        return {
+            format: "module",
+            source: transpileTypeScriptModule(filePath),
+            shortCircuit: true,
+        };
     }
     return nextLoad(url, context);
 }
