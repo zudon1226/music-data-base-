@@ -9,6 +9,7 @@ import {
     getPublicBetaPaidRingtonePurchaseMessage,
     isPublicBetaPaidRingtonePurchaseLocked,
 } from "@/lib/public-beta-ringtone-purchase";
+import { stripeCustomerCheckoutLiveBlockedResult } from "@/lib/billing/stripe-safety";
 import { PUBLIC_RINGTONE_STATUSES } from "@/lib/ringtone-constants";
 import {
     getErrorMessage,
@@ -292,6 +293,18 @@ export async function confirmRingtonePurchasePayment(input: {
                 error: getPublicBetaPaidRingtonePurchaseMessage(),
                 status: 503,
                 code: "PURCHASING_UNAVAILABLE",
+            };
+        }
+    }
+    const providerNormalized = String(input.provider || "").trim().toLowerCase();
+    if (outcome === "paid" && pendingAmountCents > 0 && providerNormalized === "stripe") {
+        const liveBlocked = stripeCustomerCheckoutLiveBlockedResult("Ringtone payment confirmation");
+        if (liveBlocked) {
+            return {
+                ok: false as const,
+                error: liveBlocked.error,
+                status: liveBlocked.status,
+                code: liveBlocked.code,
             };
         }
     }

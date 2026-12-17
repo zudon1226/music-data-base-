@@ -5,6 +5,7 @@
 
 import { createStripeOneTimeCheckoutSession } from "@/lib/billing/providers/stripe-provider";
 import { isStripeLiveConfigured } from "@/lib/billing/providers/stripe-rest";
+import { stripeCustomerCheckoutLiveBlockedResult } from "@/lib/billing/stripe-safety";
 import {
     assertSponsorCheckoutAllowed,
     getPublicBetaSponsorCheckoutMessage,
@@ -35,6 +36,9 @@ export async function startSponsorStripeCheckout(input: StartSponsorStripeChecko
             code: lock.code,
         };
     }
+
+    const liveBlocked = stripeCustomerCheckoutLiveBlockedResult("Sponsor checkout");
+    if (liveBlocked) return liveBlocked;
 
     if (!isStripeLiveConfigured()) {
         return { ok: false as const, status: 503, error: "Stripe checkout is not configured.", code: "STRIPE_NOT_CONFIGURED" };

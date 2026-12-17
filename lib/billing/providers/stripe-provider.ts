@@ -6,6 +6,7 @@ import {
   stripeSecretKey,
   stripeWebhookSecret,
 } from "@/lib/billing/providers/stripe-rest";
+import { assertStripeCustomerCheckoutModeSafe } from "@/lib/billing/stripe-safety";
 
 function verifyStripeSignature(rawBody: string, signatureHeader: string | null) {
   const secret = stripeWebhookSecret();
@@ -70,6 +71,7 @@ export type StripeOneTimeCheckoutResult = {
 export async function createStripeOneTimeCheckoutSession(
   input: StripeOneTimeCheckoutInput,
 ): Promise<StripeOneTimeCheckoutResult> {
+  assertStripeCustomerCheckoutModeSafe("Stripe one-time checkout");
   if (!isStripeLiveConfigured()) {
     throw new Error("Stripe is not configured. Set STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET.");
   }
@@ -121,6 +123,7 @@ export function createStripeProvider(): PaymentProvider {
     id: "stripe",
     isConfigured: isStripeLiveConfigured,
     async createCheckoutSession(input) {
+      assertStripeCustomerCheckoutModeSafe("Stripe subscription checkout");
       if (!isStripeLiveConfigured()) {
         throw new Error("Stripe is not configured. Set STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET.");
       }
