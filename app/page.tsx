@@ -3,7 +3,7 @@
 import { BarChart3, Bell, BookOpen, Check, ArrowLeft, ChevronDown, ChevronUp, Clock3, Copy, Disc3, Edit3, Film, Heart, ListMusic, LogIn, LogOut, MessageCircle, Mic2, Pause, Play, Plus, Radio, RotateCcw, Search, Share2, Shuffle, SkipBack, SkipForward, Trash2, Upload, User, UserCircle, UserPlus, Volume2, X, Zap, } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import type { Session, User as SupabaseUser } from "@supabase/supabase-js";
-import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type SyntheticEvent, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, } from "react";
+import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type SyntheticEvent, startTransition, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { FoundingMemberGate } from "../components/founding-member-gate";
 import { AppI18nShell } from "../components/app-i18n-shell";
@@ -30,6 +30,24 @@ import {
     previewStagingLoginHintForAuthError,
 } from "../lib/auth-preview-staging-notice";
 import { isSignedCatalogVideoPlaybackClientEnabled } from "../lib/video-signed-playback-client";
+import { classifyMissingVideoUrl, createOncePerKeyGate, missingVideoUrlLogDetails } from "../lib/media-log-diagnostics";
+import {
+    createSignedPlaybackRequestTracker,
+    createSignedPlaybackUrlCache,
+    EMPTY_SIGNED_CATALOG_PLAYBACK,
+    isDeferredSignedCatalogPlaybackEligible,
+    planVideoPlayStart,
+    redactSignedUrlsForLog,
+    requestCatalogVideoSignedPlayback,
+    resolveSignedCatalogPlayback,
+    selectSignedCatalogPlaybackForVideo,
+    shouldRestartSignedPlayback,
+    SIGNED_VIDEO_PLAYBACK_LOADING_MESSAGE,
+    SIGNED_VIDEO_PLAYBACK_UNAVAILABLE_MESSAGE,
+    type SignedCatalogPlaybackResult,
+    type SignedCatalogPlaybackState,
+} from "../lib/video-deferred-signed-playback";
+import { createVideoViewSession } from "../lib/video-view-session";
 import { describeBrowserSupabaseAuthSurface } from "../lib/supabase-auth-client";
 import { CreatorUploadAgreementAcceptanceControl } from "../components/legal/creator-upload-agreement-acceptance-control";
 import { SignupLegalAcceptance, buildSignupLegalAcceptances } from "../components/legal/signup-legal-acceptance";
@@ -190,7 +208,7 @@ import { BiometricSessionSettingsPanel } from "../components/biometric/biometric
 import { completeDesktopSignIn, DesktopAuthProvider, useDesktopAuthState } from "../lib/desktop-auth-state";
 import { isSongQueueItem, isVideoQueueItem, normalizeSongToQueueItem, normalizeVideoToQueueItem, songToQueueMedia, videoToQueueMedia, type QueueMediaItem } from "../lib/desktop-media-queue";
 import {
-    buildCatalogIdSets,
+    buildPartialCatalogIdSets,
     pruneOrphanIdList,
     pruneOrphanPlaylists,
     pruneOrphanRecentEntries,
@@ -1397,7 +1415,7 @@ const REMOVED_PLACEHOLDER_IMAGES = [
 ];
 const DEFAULT_COVER = BRAND_LOGO;
 const DEFAULT_PLAYLIST_COVER = BRAND_LOGO;
-const DEFAULT_ARTIST_BANNER = "https://images.unsplash.com/photo-1501386761578-eac5c94b800a?auto=format&fit=crop&w=1600&q=80";
+const DEFAULT_ARTIST_BANNER = "/images/mdb-default-artist-banner.jpg";
 const BRAND_TAGLINE = "STREAM • DISCOVER • CREATE";
 const PLATFORM_OWNER_EMAIL = "zudon1226@gmail.com";
 const VIDEOS_STORAGE_BUCKET = "videos";
@@ -1616,11 +1634,12 @@ function prependRecentPlay(previous: RecentPlay[], entry: RecentPlay) {
     const withoutDuplicate = previous.filter((candidate) => getRecentPlayIdentity(candidate) !== identity);
     return [entry, ...withoutDuplicate].slice(0, 100);
 }
-function normalizeRecentForSongs(savedRecent: unknown, availableSongs: Song[], availableVideos: VideoItem[] = [], availableAlbums: Album[] = []) {
-    const songMap = new Map(availableSongs.map((song) => [song.id, song]));
-    const videoMap = new Map(uniqueVideos(availableVideos).map((video) => [video.id, video]));
-    const albumMap = new Map(availableAlbums.map((album) => [album.id, album]));
-    const catalog = buildCatalogIdSets(availableSongs, availableVideos, availableAlbums);
+/** A null catalog is not loaded (or not owned by the caller): entries of that type keep their current snapshot. */
+function normalizeRecentForSongs(savedRecent: unknown, availableSongs: Song[] | null, availableVideos: VideoItem[] | null = [], availableAlbums: Album[] | null = []) {
+    const songMap = availableSongs ? new Map(availableSongs.map((song) => [song.id, song])) : null;
+    const videoMap = availableVideos ? new Map(uniqueVideos(availableVideos).map((video) => [video.id, video])) : null;
+    const albumMap = availableAlbums ? new Map(availableAlbums.map((album) => [album.id, album])) : null;
+    const catalog = buildPartialCatalogIdSets({ songs: availableSongs, videos: availableVideos, albums: availableAlbums });
     if (!Array.isArray(savedRecent))
         return [];
     const mapped = savedRecent
@@ -1635,9 +1654,9 @@ function normalizeRecentForSongs(savedRecent: unknown, availableSongs: Song[], a
             songId: itemType === "song" ? itemId : entry.songId || "",
             playId: entry.playId || `${itemType}-${itemId}-${entry.playedAt}`,
             // Never resurrect deleted catalog media from stale embedded snapshots.
-            song: itemType === "song" ? songMap.get(itemId) : undefined,
-            video: itemType === "video" ? videoMap.get(itemId) : undefined,
-            album: itemType === "album" ? albumMap.get(itemId) : undefined,
+            song: itemType === "song" ? (songMap ? songMap.get(itemId) : entry.song) : undefined,
+            video: itemType === "video" ? (videoMap ? videoMap.get(itemId) : entry.video) : undefined,
+            album: itemType === "album" ? (albumMap ? albumMap.get(itemId) : entry.album) : undefined,
             podcast: itemType === "podcast" && entry.podcast ? snapshotRecentPodcast(entry.podcast) : entry.podcast,
             position: Math.max(0, Number(entry.position) || 0),
             duration: Math.max(0, Number(entry.duration) || 0),
@@ -1647,9 +1666,9 @@ function normalizeRecentForSongs(savedRecent: unknown, availableSongs: Song[], a
     const entries = pruneOrphanRecentEntries(mapped, catalog).filter((entry) => {
         const itemType = entry.itemType || "song";
         if (itemType === "podcast") return Boolean(entry.podcast || entry.itemId);
-        if (itemType === "video") return Boolean(entry.video);
-        if (itemType === "album") return Boolean(entry.album);
-        return Boolean(entry.song);
+        if (itemType === "video") return videoMap ? Boolean(entry.video) : true;
+        if (itemType === "album") return albumMap ? Boolean(entry.album) : true;
+        return songMap ? Boolean(entry.song) : true;
     });
     return mergeRecentPlays(entries);
 }
@@ -2625,35 +2644,20 @@ function isMissingSupabaseStorageVideoResponse(finalUrl: string, status: number,
         (status === 400 || status === 404) &&
         contentType.toLowerCase().includes("application/json");
 }
-async function fetchStagingCatalogVideoSignedPlaybackUrl(videoId: string) {
+async function fetchCatalogVideoSignedPlayback(videoId: string, getAccessToken: () => string, signal?: AbortSignal): Promise<SignedCatalogPlaybackResult> {
     if (!videoId || !isSignedCatalogVideoPlaybackClientEnabled()) {
-        return "";
+        return { ok: false, status: 0, error: "signed playback disabled" };
     }
-    try {
-        const response = await fetch(`/api/videos/${encodeURIComponent(videoId)}/playback`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({}),
-            cache: "no-store",
-        });
-        const data = (await response.json().catch(() => ({}))) as { signedUrl?: string; error?: string };
-        if (!response.ok || !data.signedUrl) {
-            console.warn("[video playback] signed URL unavailable", {
-                videoId,
-                status: response.status,
-                error: data.error || "unknown",
-            });
-            return "";
-        }
-        return String(data.signedUrl).trim();
-    }
-    catch (error) {
-        console.warn("[video playback] signed URL fetch failed", {
+    const result = await requestCatalogVideoSignedPlayback(videoId, { getAccessToken, signal });
+    if (!result.ok && result.reason !== "aborted") {
+        console.warn("[video playback] signed URL unavailable", {
             videoId,
-            error: error instanceof Error ? error.message : String(error),
+            status: result.status,
+            error: result.error,
+            timedOut: result.reason === "timeout",
         });
-        return "";
     }
+    return result;
 }
 async function logVideoPlaybackProbe(video: VideoItem | Record<string, unknown>, finalUrl: string, sourceSection: string) {
     const record = video as Record<string, unknown>;
@@ -2661,12 +2665,12 @@ async function logVideoPlaybackProbe(video: VideoItem | Record<string, unknown>,
     const storagePath = normalizeVideoStoragePath(getStringField(record, ["storagePath", "storage_path"]));
     const rawVideoUrl = getStringField(record, ["video_url", "videoUrl", "url", "public_url", "file_url"]);
     const primaryProbe = await probeVideoPlaybackUrl(finalUrl);
-    console.log("[video playback probe]", {
+    console.log("[video playback probe]", redactSignedUrlsForLog({
         sourceSection,
         selectedVideoId,
         title: getStringField(record, ["title", "name"]),
         rawVideoUrl,
-        storagePath,
+        hasStoragePath: Boolean(storagePath),
         finalVideoUrl: finalUrl,
         responseStatus: primaryProbe.status,
         contentType: primaryProbe.contentType,
@@ -2680,17 +2684,17 @@ async function logVideoPlaybackProbe(video: VideoItem | Record<string, unknown>,
         codecError: primaryProbe.codecError,
         ok: primaryProbe.ok,
         error: "error" in primaryProbe ? primaryProbe.error : "",
-    });
+    }));
     if (primaryProbe.ok && primaryProbe.contentType && !primaryProbe.contentType.toLowerCase().startsWith("video/mp4")) {
-        console.warn("[video playback probe] storage URL is not video/mp4", {
+        console.warn("[video playback probe] storage URL is not video/mp4", redactSignedUrlsForLog({
             sourceSection,
             selectedVideoId,
             finalVideoUrl: finalUrl,
             contentType: primaryProbe.contentType,
-        });
+        }));
     }
     if (primaryProbe.mobileIncompatible) {
-        console.warn("[video playback probe] mobile-incompatible codec detected", {
+        console.warn("[video playback probe] mobile-incompatible codec detected", redactSignedUrlsForLog({
             sourceSection,
             selectedVideoId,
             finalVideoUrl: finalUrl,
@@ -2698,16 +2702,16 @@ async function logVideoPlaybackProbe(video: VideoItem | Record<string, unknown>,
             audioCodec: primaryProbe.audioCodec,
             codecTags: primaryProbe.codecTags,
             migrationPath: "Re-encode to MP4 with H.264 video and AAC audio, then update videos.video_url/storage_path.",
-        });
+        }));
     }
     if (!primaryProbe.ok && storagePath && !isSignedCatalogVideoPlaybackClientEnabled()) {
         const storageUrl = getVideoPublicUrlFromStoragePath(storagePath);
         if (storageUrl && storageUrl !== finalUrl) {
             const storageProbe = await probeVideoPlaybackUrl(storageUrl);
-            console.log("[video playback storage fallback probe]", {
+            console.log("[video playback storage fallback probe]", redactSignedUrlsForLog({
                 sourceSection,
                 selectedVideoId,
-                storagePath,
+                hasStoragePath: Boolean(storagePath),
                 finalVideoUrl: storageUrl,
                 responseStatus: storageProbe.status,
                 contentType: storageProbe.contentType,
@@ -2721,7 +2725,7 @@ async function logVideoPlaybackProbe(video: VideoItem | Record<string, unknown>,
                 codecError: storageProbe.codecError,
                 ok: storageProbe.ok,
                 error: "error" in storageProbe ? storageProbe.error : "",
-            });
+            }));
         }
     }
     return primaryProbe;
@@ -2772,18 +2776,21 @@ function getNumberField(record: Record<string, unknown>, keys: string[], fallbac
 function isUuid(value: string) {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.trim());
 }
+const missingVideoUrlWarningGate = createOncePerKeyGate();
 function normalizeVideo(video: VideoItem | Record<string, unknown>): VideoItem {
     const record = video as Record<string, unknown>;
     const canonical = normalizeCanonicalVideo(record, { previous: record });
     const producerName = getStringField(record, ["producer_name", "producer"]) || "";
     const artist = canonical.creatorName;
     if (!canonical.playableUrl && !canonical.videoUrl) {
-        console.warn("[video normalize] no playable URL", {
+        const reason = classifyMissingVideoUrl({
             id: canonical.id,
-            title: canonical.title,
-            video_url: getStringField(record, ["video_url", "videoUrl", "playableUrl"]),
-            storage_path: canonical.storagePath,
+            storagePath: canonical.storagePath,
+            signedPlaybackEnabled: isSignedCatalogVideoPlaybackClientEnabled(),
         });
+        if (reason === "missing-url" && missingVideoUrlWarningGate(canonical.id)) {
+            console.warn("[video normalize] no playable URL", missingVideoUrlLogDetails({ id: canonical.id, storagePath: canonical.storagePath, reason }));
+        }
     }
     return {
         ...video,
@@ -3904,7 +3911,7 @@ function PageContent({
         video: HTMLVideoElement | null,
         fromUserTap: boolean,
     ) {
-        console.log(`[visible-video ${action}]`, {
+        console.log(`[visible-video ${action}]`, redactSignedUrlsForLog({
             caller,
             sourceFile: "app/page.tsx",
             reason,
@@ -3916,7 +3923,7 @@ function PageContent({
             playbackIntent: videoPlaybackIntentRef.current,
             userPaused: videoUserPausedRef.current,
             fromUserTap,
-        });
+        }));
     }
     function pauseVisibleVideo(caller: string, reason: string, fromUserTap: boolean) {
         const video = mainVideoRef.current;
@@ -4058,6 +4065,9 @@ function PageContent({
     const [artistFollowerCounts, setArtistFollowerCounts] = useState<Record<string, number>>({});
     const [playlists, setPlaylists] = useState<Playlist[]>([]);
     const [albums, setAlbums] = useState<Album[]>([]);
+    // Latest catalog per media type from a successful loader; null until then. Loaders run concurrently from
+    // stale closures, so cross-media pruning reads catalogs from here, never from `songs` / `videos` / `albums`.
+    const loadedCatalogsRef = useRef<{ songs: Song[] | null; videos: VideoItem[] | null; albums: Album[] | null }>({ songs: null, videos: null, albums: null });
     const [artistProfiles, setArtistProfiles] = useState<ArtistProfile[]>(buildArtistProfiles(DEFAULT_SONGS));
     const [activeArtistId, setActiveArtistId] = useState("");
     const [activePlaylistId, setActivePlaylistId] = useState("");
@@ -5047,6 +5057,12 @@ function PageContent({
     const [selectedVideoId, setSelectedVideoId] = useState("");
     const [activeVideo, setActiveVideo] = useState<VideoItem | null>(null);
     const [forcedQueuePlayableUrl, setForcedQueuePlayableUrl] = useState("");
+    const [signedCatalogPlayback, setSignedCatalogPlayback] = useState<SignedCatalogPlaybackState>(EMPTY_SIGNED_CATALOG_PLAYBACK);
+    const [signedCatalogPlaybackRetry, setSignedCatalogPlaybackRetry] = useState(0);
+    const [signedPlaybackRequestTracker] = useState(createSignedPlaybackRequestTracker);
+    const [signedPlaybackUrlCache] = useState(() => createSignedPlaybackUrlCache());
+    const deferredSignedPlaybackVideoIdRef = useRef("");
+    const videoViewSessionRef = useRef(createVideoViewSession());
     const [videoAutoplayRequestId, setVideoAutoplayRequestId] = useState("");
     const [videoPlaying, setVideoPlaying] = useState(false);
     const [videoDetailViewerOpen, setVideoDetailViewerOpen] = useState(false);
@@ -6543,7 +6559,7 @@ function PageContent({
             const savedRecent = readJson<RecentPlay[] | null>(STORAGE_KEYS.recent, null);
             const legacyHistoryIds = readJson<unknown>(STORAGE_KEYS.legacyHistory, []);
             const cleanRecent = Array.isArray(savedRecent) && savedRecent.length > 0
-                ? normalizeRecentForSongs(savedRecent, loadedSongs, loadedVideos, [])
+                ? normalizeRecentForSongs(savedRecent, null, null, null)
                 : uniqueIds(legacyHistoryIds)
                     .map((id) => songMap.get(id))
                     .filter((song): song is Song => Boolean(song))
@@ -6576,7 +6592,7 @@ function PageContent({
             const savedPurchaseHistory = readJson<PurchaseHistoryItem[] | null>(STORAGE_KEYS.purchaseHistory, null);
             const savedDownloadVault = readJson<DownloadVaultItem[] | null>(STORAGE_KEYS.downloadVault, null);
             const cleanPlaylists = Array.isArray(savedPlaylists) && savedPlaylists.length > 0
-                ? normalizePlaylistsForSongs(savedPlaylists, loadedSongs, loadedVideos)
+                ? normalizePlaylistsForSongs(savedPlaylists, null, null)
                 : [];
             setSongs(loadedSongs);
             // Never wipe a successfully loaded remote video catalog with the empty local seed.
@@ -7144,13 +7160,14 @@ function PageContent({
         const databaseSongs = uniqueSongs((data.songs || []).map((row) => mapSongRowToSong(row)));
         const nextSongs = uniqueSongs([...databaseSongs, ...DEFAULT_SONGS]);
         setSongs(nextSongs);
-        const catalog = buildCatalogIdSets(nextSongs, videos, albums);
-        setRecentlyPlayed((previous) => normalizeRecentForSongs(previous, nextSongs, videos, albums));
+        loadedCatalogsRef.current = { ...loadedCatalogsRef.current, songs: nextSongs };
+        const catalog = buildPartialCatalogIdSets({ songs: nextSongs });
+        setRecentlyPlayed((previous) => normalizeRecentForSongs(previous, nextSongs, null, null));
         setLikedIds((previous) => pruneOrphanIdList(previous, catalog.songIds));
         setFollowedIds((previous) => pruneOrphanIdList(previous, catalog.songIds));
         setLibraryIds((previous) => pruneOrphanIdList(previous, catalog.songIds));
         setPlaylists((previous) => pruneOrphanPlaylists(previous, catalog));
-        pruneCatalogOrphans(catalog.songIds, catalog.videoIds);
+        pruneCatalogOrphans(catalog.songIds, null);
         if (accountUserId) {
             await confirmAuthenticatedFromApi(accountUserId);
         }
@@ -7195,8 +7212,9 @@ function PageContent({
         const databaseVideos = uniqueVideos((data.videos || []).map((row) => mapVideoRowToVideoItem(row)));
         setVideoLibraryError("");
         setVideos(databaseVideos);
-        const catalog = buildCatalogIdSets(songs, databaseVideos, albums);
-        setRecentlyPlayed((previous) => normalizeRecentForSongs(previous, songs, databaseVideos, albums));
+        loadedCatalogsRef.current = { ...loadedCatalogsRef.current, videos: databaseVideos };
+        const catalog = buildPartialCatalogIdSets({ videos: databaseVideos });
+        setRecentlyPlayed((previous) => normalizeRecentForSongs(previous, null, databaseVideos, null));
         setSavedVideoIds((previous) => {
             const videoIds = new Set(databaseVideos.map((video) => video.id));
             const legacyVideoIds = libraryIds.filter((id) => videoIds.has(id));
@@ -7204,7 +7222,7 @@ function PageContent({
         });
         setLibraryIds((previous) => previous.filter((id) => !databaseVideos.some((video) => video.id === id)));
         setPlaylists((previous) => pruneOrphanPlaylists(previous, catalog));
-        pruneCatalogOrphans(catalog.songIds, catalog.videoIds);
+        pruneCatalogOrphans(null, catalog.videoIds);
         setSelectedVideoId((previous) => databaseVideos.some((video) => video.id === previous) ? previous : databaseVideos[0]?.id || "");
         setActiveVideo((previous) => previous ? databaseVideos.find((video) => video.id === previous.id) || previous : databaseVideos[0] || null);
         return databaseVideos;
@@ -7231,7 +7249,7 @@ function PageContent({
         if (!response.ok) {
             throw new Error(data.error || "Could not load playlists from Supabase.");
         }
-        const catalog = buildCatalogIdSets(songs, videos, albums);
+        const catalog = buildPartialCatalogIdSets(loadedCatalogsRef.current);
         const nextPlaylists = pruneOrphanPlaylists(
             (data.playlists || []).map((playlist) => normalizePlaylistMediaByType({
                 id: playlist.id,
@@ -7311,7 +7329,8 @@ function PageContent({
             const preserved = albums.filter((album) => savedIdsSnapshot.includes(album.id) && !incomingIds.has(album.id));
             return preserved.length > 0 ? [...nextAlbums, ...preserved] : nextAlbums;
         })();
-        setRecentlyPlayed((previous) => normalizeRecentForSongs(previous, songs, videos, catalogAlbums));
+        loadedCatalogsRef.current = { ...loadedCatalogsRef.current, albums: catalogAlbums };
+        setRecentlyPlayed((previous) => normalizeRecentForSongs(previous, null, null, catalogAlbums));
         return nextAlbums;
     }
     async function loadAlbums(userIdOverride = "") {
@@ -7368,7 +7387,7 @@ function PageContent({
         if (!response.ok) {
             return likedIds;
         }
-        const catalog = buildCatalogIdSets(songs, videos, albums);
+        const catalog = buildPartialCatalogIdSets(loadedCatalogsRef.current);
         const ids = pruneOrphanIdList(uniqueIds(data.likedSongIds || []), catalog.songIds);
         setLikedIds(ids);
         return ids;
@@ -7534,8 +7553,8 @@ function PageContent({
     async function loadLibrary() {
         return reloadLibrarySavesFromSupabase();
     }
-    function normalizePlaylistsForSongs(savedPlaylists: unknown, availableSongs: Song[], availableVideos: VideoItem[] = []) {
-        const catalog = buildCatalogIdSets(availableSongs, availableVideos, []);
+    function normalizePlaylistsForSongs(savedPlaylists: unknown, availableSongs: Song[] | null, availableVideos: VideoItem[] | null = []) {
+        const catalog = buildPartialCatalogIdSets({ songs: availableSongs, videos: availableVideos });
         if (!Array.isArray(savedPlaylists))
             return [];
         return pruneOrphanPlaylists(
@@ -7776,7 +7795,11 @@ function PageContent({
             authEmail,
         }) || "Music Data Base user";
     }
-    async function reloadUserMusicStateFromSupabase(availableSongs = songs, availableVideos = videos, availableAlbums = albums) {
+    async function reloadUserMusicStateFromSupabase(
+        availableSongs: Song[] | null = loadedCatalogsRef.current.songs,
+        availableVideos: VideoItem[] | null = loadedCatalogsRef.current.videos,
+        availableAlbums: Album[] | null = loadedCatalogsRef.current.albums,
+    ) {
         if (!accountUserId) {
             return null;
         }
@@ -8417,7 +8440,8 @@ function PageContent({
             });
             if (!needsHydration)
                 return previous;
-            return normalizeRecentForSongs(previous, audioSongs, albumVideoPool, resolvedAlbums);
+            const loaded = loadedCatalogsRef.current;
+            return normalizeRecentForSongs(previous, loaded.songs ? audioSongs : null, loaded.videos ? albumVideoPool : null, loaded.albums ? resolvedAlbums : null);
         });
     }, [hasLoaded, audioSongs, albumVideoPool, resolvedAlbums]);
     const libraryAlbums = useMemo(() => {
@@ -8775,9 +8799,17 @@ function PageContent({
     const sponsoredTitle = sponsoredVideo?.title || currentSong?.title || "Music Data Base";
     const sponsoredCreator = sponsoredVideo?.creator || currentSong?.artist || "Music Data Base";
     const sponsoredCategory = sponsoredVideo?.category || currentSong?.category || "Featured";
+    const activeVideoSignedPlayback = selectSignedCatalogPlaybackForVideo(signedCatalogPlayback, activeVideo?.id || "");
     const activeVideoPlaybackUrl = currentPodcastEpisode?.episodeType === "video" && podcastPlayableUrl
         ? podcastPlayableUrl
-        : (forcedQueuePlayableUrl || getVideoPlaybackUrl(activeVideo));
+        : (activeVideoSignedPlayback.url || forcedQueuePlayableUrl || getVideoPlaybackUrl(activeVideo));
+    const activeVideoAwaitingSignedPlayback = !activeVideoPlaybackUrl
+        && activeVideoSignedPlayback.status === "pending"
+        && currentPodcastEpisode?.episodeType !== "video"
+        && isDeferredSignedCatalogPlaybackEligible(activeVideo, {
+            signedPlaybackEnabled: isSignedCatalogVideoPlaybackClientEnabled(),
+            isPodcastEpisode: false,
+        });
     const shouldBlockActiveMobileVideoPlayback = mobilePlaybackEnvironment
         && Boolean(activeVideoPlaybackUrl)
         && shouldBlockMobileVideoPlayback(activeVideoPlaybackUrl, activeVideo);
@@ -8785,28 +8817,65 @@ function PageContent({
         setForcedQueuePlayableUrl("");
     }, [activeVideo?.id]);
     useEffect(() => {
-        if (!isSignedCatalogVideoPlaybackClientEnabled() || !activeVideo?.id || currentPodcastEpisode?.episodeType === "video") {
+        const session = videoViewSessionRef.current;
+        if (activeMediaType !== "video" || activeVideo?.id !== session.activeVideoId) {
+            session.end();
+        }
+    }, [activeMediaType, activeVideo?.id]);
+    const reportSignedPlaybackFailure = useEffectEvent((videoId: string, status: number) => {
+        reportPlatformError("media_url", "play-video-signed-url-unavailable", "Signed video playback URL unavailable", {
+            videoId,
+            status,
+        });
+        setVideoAutoplayRequestId("");
+        setVideoPlaying(false);
+        setVideoPlaybackUiFailure({
+            kind: "network-error",
+            message: SIGNED_VIDEO_PLAYBACK_UNAVAILABLE_MESSAGE,
+            hasAssignableUrl: false,
+        });
+        showToast(SIGNED_VIDEO_PLAYBACK_UNAVAILABLE_MESSAGE, "error");
+    });
+    useEffect(() => {
+        const videoId = activeVideo?.id || "";
+        if (!isSignedCatalogVideoPlaybackClientEnabled() || !videoId || currentPodcastEpisode?.episodeType === "video") {
             return;
         }
-        let cancelled = false;
+        const controller = new AbortController();
         void (async () => {
-            const signedPlaybackUrl = await fetchStagingCatalogVideoSignedPlaybackUrl(activeVideo.id);
-            if (cancelled || !signedPlaybackUrl) {
+            const resolution = await resolveSignedCatalogPlayback(videoId, {
+                cache: signedPlaybackUrlCache,
+                tracker: signedPlaybackRequestTracker,
+                signal: controller.signal,
+                request: (id, signal) => fetchCatalogVideoSignedPlayback(id, () => String(authSessionRef.current?.access_token || ""), signal),
+            });
+            if (resolution.kind === "superseded") {
                 return;
             }
-            setForcedQueuePlayableUrl(signedPlaybackUrl);
+            const requestedByUser = deferredSignedPlaybackVideoIdRef.current === videoId;
+            if (requestedByUser) {
+                deferredSignedPlaybackVideoIdRef.current = "";
+            }
+            if (resolution.kind === "failed") {
+                setSignedCatalogPlayback({ videoId, status: "failed", url: "" });
+                if (requestedByUser) {
+                    reportSignedPlaybackFailure(videoId, resolution.status);
+                }
+                return;
+            }
+            setSignedCatalogPlayback({ videoId, status: "ready", url: resolution.url });
             const video = mainVideoRef.current;
-            if (video && activeVideo.id) {
+            if (video) {
                 const current = (video.querySelector("source")?.getAttribute("src") || video.currentSrc || video.getAttribute("src") || "").trim();
-                if (shouldReplaceVideoSource(current, signedPlaybackUrl, activeVideo.id, activeVideo.id)) {
-                    syncSharedVideoElementSource(video, signedPlaybackUrl);
+                if (shouldReplaceVideoSource(current, resolution.url, videoId, videoId)) {
+                    syncSharedVideoElementSource(video, resolution.url);
                 }
             }
         })();
         return () => {
-            cancelled = true;
+            controller.abort();
         };
-    }, [activeVideo?.id, currentPodcastEpisode?.episodeType]);
+    }, [activeVideo?.id, currentPodcastEpisode?.episodeType, signedCatalogPlaybackRetry, signedPlaybackRequestTracker, signedPlaybackUrlCache]);
     useEffect(() => {
         setVideoPlaybackUiFailure(null);
     }, [activeVideo?.id, activeVideoPlaybackUrl]);
@@ -8867,11 +8936,11 @@ function PageContent({
                 mobileCompatible: String(detectedMobileCompatible ?? selectedVideo.mobileCompatible ?? selectedVideo.mobile_compatible ?? ""),
                 lastMediaEvent: "HEAD/codecs probed",
             }));
-            console.log("[mobile video debug] selected video probe", {
+            console.log("[mobile video debug] selected video probe", redactSignedUrlsForLog({
                 selectedVideoId: selectedVideo.id,
                 title: selectedVideo.title,
                 finalVideoUrl: activeVideoPlaybackUrl,
-                storagePath,
+                hasStoragePath: Boolean(storagePath),
                 videoUrl,
                 headStatus: probe.status,
                 contentType: probe.contentType,
@@ -8881,7 +8950,7 @@ function PageContent({
                 mobileCompatible: detectedMobileCompatible,
                 codecTags: probe.codecTags,
                 codecError: probe.codecError,
-            });
+            }));
         }
         void probeSelectedVideo();
         return () => {
@@ -12225,7 +12294,7 @@ function PageContent({
         }
         catch (error) {
             setVideoPlaying(false);
-            console.warn("[video playback failed]", {
+            console.warn("[video playback failed]", redactSignedUrlsForLog({
                 selectedVideoId: activeVideo.id,
                 finalVideoUrl: activeVideoPlaybackUrl,
                 actualVideoSrc: video.currentSrc || video.src || video.getAttribute("src") || "",
@@ -12234,7 +12303,7 @@ function PageContent({
                 mediaErrorCode: video.error?.code || null,
                 mediaErrorMessage: video.error?.message || "",
                 error,
-            });
+            }));
             if (isMobilePlaybackEnvironment()) {
                 pendingVideoPlayRef.current = false;
                 if (video.error?.code === 4 || shouldBlockMobileVideoPlayback(activeVideoPlaybackUrl, activeVideo, video)) {
@@ -12313,7 +12382,7 @@ function PageContent({
             title: selectedVideo?.title || "",
             isMobile: isMobilePlaybackEnvironment(),
             video_url: videoUrl,
-            storage_path: storagePath,
+            hasStoragePath: Boolean(storagePath),
             videoCodec: selectedVideo?.videoCodec || selectedVideo?.video_codec || "",
             audioCodec: selectedVideo?.audioCodec || selectedVideo?.audio_codec || "",
             mobileCompatible: selectedVideo?.mobileCompatible ?? selectedVideo?.mobile_compatible ?? null,
@@ -12335,7 +12404,7 @@ function PageContent({
             canPlayTypeMp4: probeBrowserVideoCanPlayType(finalVideoUrl, selectedVideo ?? undefined, video) || video?.canPlayType("video/mp4") || "",
             ...extra,
         };
-        console.log(`[mobile video] ${label}`, consolePayload);
+        console.log(`[mobile video] ${label}`, redactSignedUrlsForLog(consolePayload));
         if (isMobilePlaybackEnvironment() && selectedVideo) {
             const tracksPlaybackEvent = /loadedmetadata|canplay event|error event/.test(label);
             setMobileVideoDebug((previous) => ({
@@ -12366,7 +12435,7 @@ function PageContent({
     }
     function handleVideoPlay() {
         const video = mainVideoRef.current;
-        console.log("[visible-video native play]", {
+        console.log("[visible-video native play]", redactSignedUrlsForLog({
             videoId: activeVideo?.id || "",
             videoUrl: activeVideoPlaybackUrl || video?.currentSrc || "",
             currentTime: video?.currentTime ?? null,
@@ -12374,7 +12443,7 @@ function PageContent({
             playbackIntent: videoPlaybackIntentRef.current,
             userPaused: videoUserPausedRef.current,
             reactVideoPlaying: videoPlaying,
-        });
+        }));
         logVideoElementState("play event");
         // Native play is authority — clear pause lock when the element actually started.
         videoUserPausedRef.current = false;
@@ -12404,7 +12473,7 @@ function PageContent({
     }
     function handleVideoPause() {
         const video = mainVideoRef.current;
-        console.log("[visible-video native pause]", {
+        console.log("[visible-video native pause]", redactSignedUrlsForLog({
             videoId: activeVideo?.id || "",
             videoUrl: activeVideoPlaybackUrl || video?.currentSrc || "",
             currentTime: video?.currentTime ?? null,
@@ -12412,14 +12481,14 @@ function PageContent({
             playbackIntent: videoPlaybackIntentRef.current,
             userPaused: videoUserPausedRef.current,
             reactVideoPlaying: videoPlaying,
-        });
+        }));
         logVideoElementState("pause event");
         setVideoPlaying(false);
         if (suppressVideoPauseOwnershipRef.current) {
-            console.log("[visible-video pause ownership suppressed]", {
+            console.log("[visible-video pause ownership suppressed]", redactSignedUrlsForLog({
                 videoId: activeVideo?.id || "",
                 reason: "programmatic pause",
-            });
+            }));
             return;
         }
         // Element pause is authoritative: mirror UI and block every automatic play() path.
@@ -12430,7 +12499,7 @@ function PageContent({
     }
     function handleVideoCanPlay() {
         const video = mainVideoRef.current;
-        console.log("[visible-video native canplay]", {
+        console.log("[visible-video native canplay]", redactSignedUrlsForLog({
             videoId: activeVideo?.id || "",
             videoUrl: activeVideoPlaybackUrl || video?.currentSrc || "",
             currentTime: video?.currentTime ?? null,
@@ -12438,7 +12507,7 @@ function PageContent({
             pendingPlay: pendingVideoPlayRef.current,
             userPaused: videoUserPausedRef.current,
             playbackIntent: videoPlaybackIntentRef.current,
-        });
+        }));
         logVideoElementState("canplay event", video);
         if (videoUserPausedRef.current || videoPlaybackIntentRef.current === "pause")
             return;
@@ -12450,19 +12519,19 @@ function PageContent({
         )
             return;
         pendingVideoPlayRef.current = false;
-        console.log("[video pending play retry]", {
+        console.log("[video pending play retry]", redactSignedUrlsForLog({
             selectedVideoId: activeVideo.id,
             finalVideoUrl: activeVideoPlaybackUrl,
             actualVideoSrc: video.currentSrc || video.src || video.getAttribute("src") || "",
             readyState: video.readyState,
             networkState: video.networkState,
-        });
+        }));
         void playVisibleVideo("handleVideoCanPlay", "deferred play retry after canplay", false).then((started) => {
             if (started)
                 setVideoPlaying(true);
         }).catch((error) => {
             setVideoPlaying(false);
-            console.warn("[video pending play retry failed]", {
+            console.warn("[video pending play retry failed]", redactSignedUrlsForLog({
                 selectedVideoId: activeVideo.id,
                 finalVideoUrl: activeVideoPlaybackUrl,
                 actualVideoSrc: video.currentSrc || video.src || video.getAttribute("src") || "",
@@ -12471,17 +12540,18 @@ function PageContent({
                 mediaErrorCode: video.error?.code || null,
                 mediaErrorMessage: video.error?.message || "",
                 error,
-            });
+            }));
         });
     }
     function handleVideoEnded() {
-        console.log("[visible-video native ended]", {
+        videoViewSessionRef.current.end(activeVideo?.id);
+        console.log("[visible-video native ended]", redactSignedUrlsForLog({
             videoId: activeVideo?.id || "",
             videoUrl: activeVideoPlaybackUrl || mainVideoRef.current?.currentSrc || "",
             currentTime: mainVideoRef.current?.currentTime ?? null,
             userPaused: videoUserPausedRef.current,
             playbackIntent: videoPlaybackIntentRef.current,
-        });
+        }));
         if (videoUserPausedRef.current || videoPlaybackIntentRef.current === "pause") {
             setVideoPlaying(false);
             return;
@@ -12687,8 +12757,7 @@ function PageContent({
             return;
         }
         const video = videos.find((item) => item.id === videoId);
-        console.log("VIDEO SAVE ID", videoId);
-        console.log("VIDEO STORAGE PATH", video?.storage_path || video?.storagePath || "");
+        console.log("VIDEO SAVE ID", videoId, { hasStoragePath: Boolean(video?.storage_path || video?.storagePath) });
         if (!video) {
             showToast("Video could not be found for saving.", "error");
             return;
@@ -15448,7 +15517,12 @@ function PageContent({
             ).trim()
             : "");
         const videoUrl = incomingPlayableUrl || getVideoPlaybackUrl(playableVideo);
-        if (!videoUrl) {
+        const playStart = planVideoPlayStart(videoUrl, isDeferredSignedCatalogPlaybackEligible(playableVideo, {
+            signedPlaybackEnabled: isSignedCatalogVideoPlaybackClientEnabled(),
+            isPodcastEpisode: Boolean(podcastEpisode),
+        }));
+        const deferToSignedPlayback = playStart.kind === "deferred-signed";
+        if (playStart.kind === "missing-url") {
             console.error("[video play] missing playable URL:", sourceSection, playableVideo.id, playableVideo.title);
             reportPlatformError("media_url", "play-video-missing-url", "Video file URL missing", {
                 sourceSection,
@@ -15464,26 +15538,41 @@ function PageContent({
             reloadVideoLibraryFromSupabase().catch((error) => console.error("[video play] refresh after missing URL failed:", error));
             return;
         }
-        const nextViews = podcastEpisode ? (playableVideo.views || 0) : (playableVideo.views || 0) + 1;
+        const countsAsView = !podcastEpisode && videoViewSessionRef.current.shouldCountPlay(playableVideo.id);
+        const nextViews = countsAsView ? (playableVideo.views || 0) + 1 : (playableVideo.views || 0);
         const nextActiveVideo = {
             ...playableVideo,
             views: nextViews,
             videoUrl: videoUrl || playableVideo.videoUrl || "",
             video_url: videoUrl || playableVideo.video_url || "",
         };
-        console.log("[video selected]", {
+        console.log("[video selected]", redactSignedUrlsForLog({
             sourceSection,
             selectedVideoId: playableVideo.id,
             title: playableVideo.title,
             video_url: playableVideo.video_url,
-            storage_path: playableVideo.storagePath || playableVideo.storage_path || "",
+            hasStoragePath: Boolean(playableVideo.storagePath || playableVideo.storage_path),
             fileName: playableVideo.fileName || "",
             finalVideoUrl: videoUrl,
             extension: getVideoUrlExtension(videoUrl),
-        });
-        void logVideoPlaybackProbe(playableVideo, videoUrl, sourceSection);
+        }));
+        if (deferToSignedPlayback) {
+            const signedPlayback = selectSignedCatalogPlaybackForVideo(signedCatalogPlayback, playableVideo.id);
+            if (signedPlayback.status !== "ready") {
+                deferredSignedPlaybackVideoIdRef.current = playableVideo.id;
+            }
+            if (shouldRestartSignedPlayback(signedPlayback.status, activeVideo?.id === playableVideo.id)) {
+                setSignedCatalogPlayback({ videoId: playableVideo.id, status: "pending", url: "" });
+                setSignedCatalogPlaybackRetry((previous) => previous + 1);
+            }
+        }
+        else {
+            deferredSignedPlaybackVideoIdRef.current = "";
+            void logVideoPlaybackProbe(playableVideo, videoUrl, sourceSection);
+        }
         const shouldUseNativeMobileControls = isMobilePlaybackEnvironment();
         const mobilePlaybackBlocked = shouldUseNativeMobileControls
+            && !deferToSignedPlayback
             && shouldBlockMobileVideoPlayback(videoUrl, nextActiveVideo);
         if (mobilePlaybackBlocked) {
             showToast(getMobileVideoCompatibilityWarningText(nextActiveVideo, videoUrl), "error");
@@ -15543,9 +15632,14 @@ function PageContent({
             if (!sourceSection.includes("Album") && !isActiveAlbumTrack("video", playableVideo.id)) {
                 setActiveAlbumPlayback(null);
             }
-            setVideos((previous) => previous.some((item) => item.id === playableVideo.id)
-                ? previous.map((item) => (item.id === playableVideo.id ? { ...normalizeVideoForPlayback(item), views: nextViews } : item))
-                : uniqueVideos([nextActiveVideo, ...previous]));
+            setVideos((previous) => {
+                if (!previous.some((item) => item.id === playableVideo.id)) {
+                    return uniqueVideos([nextActiveVideo, ...previous]);
+                }
+                return countsAsView
+                    ? previous.map((item) => (item.id === playableVideo.id ? { ...normalizeVideoForPlayback(item), views: nextViews } : item))
+                    : previous;
+            });
         }
         else {
             setActiveAlbumPlayback(null);
@@ -15566,7 +15660,8 @@ function PageContent({
             }
             return;
         }
-        if (mainVideo) {
+        // Deferred signed playback: the autoplay effect assigns the source and plays once this video's signed URL resolves.
+        if (mainVideo && !deferToSignedPlayback) {
             mainVideo.setAttribute("playsinline", "");
             mainVideo.setAttribute("webkit-playsinline", "");
             mainVideo.controls = true;
@@ -15584,7 +15679,7 @@ function PageContent({
             videoPlaybackIntentRef.current = "play";
             videoUserPausedRef.current = false;
             suppressVideoPauseOwnershipRef.current = false;
-            console.log("[video play attempt]", {
+            console.log("[video play attempt]", redactSignedUrlsForLog({
                 sourceSection,
                 selectedVideoId: playableVideo.id,
                 finalVideoUrl: videoUrl,
@@ -15601,7 +15696,7 @@ function PageContent({
                 networkState: mainVideo.networkState,
                 mediaErrorCode: mainVideo.error?.code || null,
                 mediaErrorMessage: mainVideo.error?.message || "",
-            });
+            }));
             logVideoElementState("playVideo prepared", mainVideo, {
                 sourceSection,
             });
@@ -15619,7 +15714,7 @@ function PageContent({
                 }
             }).catch((error) => {
                 setVideoPlaying(false);
-                console.warn("[video play attempt failed]", {
+                console.warn("[video play attempt failed]", redactSignedUrlsForLog({
                     sourceSection,
                     selectedVideoId: playableVideo.id,
                     finalVideoUrl: videoUrl,
@@ -15629,7 +15724,7 @@ function PageContent({
                     mediaErrorCode: mainVideo.error?.code || null,
                     mediaErrorMessage: mainVideo.error?.message || "",
                     error,
-                });
+                }));
                 const message = error instanceof Error ? error.message : String(error);
                 if (isMobilePlaybackEnvironment()) {
                     if (mainVideo.error?.code === 4 || shouldBlockMobileVideoPlayback(videoUrl, nextActiveVideo, mainVideo)) {
@@ -15656,7 +15751,7 @@ function PageContent({
                 }
             });
         });
-        if (podcastEpisode) {
+        if (!countsAsView) {
             return;
         }
         desktopActionFetch(`/api/videos/${encodeURIComponent(playableVideo.id)}`, {
@@ -18911,7 +19006,8 @@ function PageContent({
             return null;
         })();
 
-        const showMissingUrl = playbackFailure?.kind === "missing-url";
+        const showSignedPlaybackLoading = activeVideoAwaitingSignedPlayback && playbackFailure?.kind === "missing-url";
+        const showMissingUrl = playbackFailure?.kind === "missing-url" && !showSignedPlaybackLoading;
         const showUnsupportedCodec = playbackFailure?.kind === "unsupported-codec";
         const showNetworkError = playbackFailure?.kind === "network-error";
         const showUnknownError = playbackFailure?.kind === "unknown-playback-error";
@@ -18979,11 +19075,11 @@ function PageContent({
                     logVideoElementState("durationchange event", event.currentTarget);
                 }}
                 onCanPlay={(event) => {
-                    console.log("[visible-video native canplay]", {
+                    console.log("[visible-video native canplay]", redactSignedUrlsForLog({
                         videoId: activeVideo?.id || "",
                         currentTime: event.currentTarget.currentTime,
                         paused: event.currentTarget.paused,
-                    });
+                    }));
                     logVideoElementState("canplay event", event.currentTarget);
                     handleVideoCanPlay();
                 }}
@@ -18993,23 +19089,23 @@ function PageContent({
                 onPlaying={(event) => {
                     event.currentTarget.removeAttribute("poster");
                     setVideoHasBegunPlayback(true);
-                    console.log("[visible-video native playing]", {
+                    console.log("[visible-video native playing]", redactSignedUrlsForLog({
                         videoId: activeVideo?.id || "",
                         currentTime: event.currentTarget.currentTime,
                         paused: event.currentTarget.paused,
                         userPaused: videoUserPausedRef.current,
-                    });
+                    }));
                     logVideoElementState("playing event", event.currentTarget);
                 }}
                 onStalled={(event) => {
                     logVideoElementState("stalled event", event.currentTarget);
                 }}
                 onWaiting={(event) => {
-                    console.log("[visible-video native waiting]", {
+                    console.log("[visible-video native waiting]", redactSignedUrlsForLog({
                         videoId: activeVideo?.id || "",
                         currentTime: event.currentTarget.currentTime,
                         paused: event.currentTarget.paused,
-                    });
+                    }));
                     logVideoElementState("waiting event", event.currentTarget);
                 }}
                 onTimeUpdate={updateVideoProgress}
@@ -19047,12 +19143,12 @@ function PageContent({
                     if (classified) {
                         showToast(classified.message, "error");
                     }
-                    console.error("[mobile video] exact media error", {
+                    console.error("[mobile video] exact media error", redactSignedUrlsForLog({
                         selectedVideoId: activeVideo.id,
                         title: activeVideo.title,
                         finalVideoUrl: activeVideoPlaybackUrl,
                         videoUrl,
-                        storagePath,
+                        hasStoragePath: Boolean(storagePath),
                         videoCodec,
                         classification: classified?.kind || "none",
                         src: media.currentSrc || media.src,
@@ -19062,13 +19158,14 @@ function PageContent({
                         errorCode,
                         errorMessage: media.error?.message || "",
                         canPlayType,
-                    });
+                    }));
                 }}
             >
                 <source src={activeVideoPlaybackUrl} type="video/mp4"/>
             </video>);
         })() : null}
         {showMissingUrl ? (<div className="video-missing-source" data-playback-failure="missing-url">{MISSING_VIDEO_URL_MESSAGE}</div>) : null}
+        {showSignedPlaybackLoading ? (<div className="video-missing-source" data-playback-state="loading-signed-url" role="status">{SIGNED_VIDEO_PLAYBACK_LOADING_MESSAGE}</div>) : null}
         <div className="video-player-copy">
           <span>{activeVideo.category}</span>
           <h3>{activeVideo.title}</h3>
@@ -27230,6 +27327,10 @@ function PageContent({
             padding: 18px;
           }
 
+          .video-missing-source[data-playback-state="loading-signed-url"] {
+            color: var(--mdb-text-secondary);
+          }
+
           .video-mobile-incompatible-panel {
             width: 100%;
             aspect-ratio: 16 / 9;
@@ -27593,7 +27694,7 @@ function PageContent({
             min-height: 210px;
             border: 1px solid var(--mdb-border-gold-subtle);
             background: linear-gradient(90deg, rgba(3, 8, 5, 0.88), rgba(3, 8, 5, 0.25)),
-              url("https://images.unsplash.com/photo-1516280440614-37939bbacd81?auto=format&fit=crop&w=1600&q=80");
+              url("/images/mdb-entry-background.jpg");
             background-size: cover;
             background-position: center;
             padding: 24px 22px;

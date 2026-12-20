@@ -6,7 +6,7 @@
   box-sizing: border-box;
   background:
     linear-gradient(90deg, rgba(3, 8, 5, 0.92), rgba(3, 8, 5, 0.55)),
-    url("https://images.unsplash.com/photo-1516280440614-37939bbacd81?auto=format&fit=crop&w=1600&q=80");
+    url("/images/mdb-entry-background.jpg");
   background-size: cover;
   background-position: center;
 }

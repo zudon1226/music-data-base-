@@ -12,6 +12,7 @@ import {
     deleteStorageObjectStrict,
     removeMediaFromUserMusicState,
 } from "@/lib/media-delete-lifecycle";
+import { readVideoRowForDelete, readVideoRowForUpdate } from "@/lib/video-update-read";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const VIDEOS_BUCKET = "videos";
@@ -218,11 +219,11 @@ export async function PATCH(request: Request, { params }: {
         if (!verified.userId) {
             return jsonResponse({ error: verified.error || "Log in before updating videos." }, 401);
         }
-        const { data: video, error: readError } = await supabase
+        const { data: video, error: readError } = await readVideoRowForUpdate((columns) => supabase
             .from("videos")
-            .select("id,views,user_id,artist_id,producer_id,producer_profile_id")
+            .select(columns)
             .eq("id", id)
-            .maybeSingle();
+            .maybeSingle());
         if (readError) {
             console.error("[api/videos/:id] read before update failed:", readError);
             return jsonResponse({ error: getErrorMessage(readError) }, 500);
@@ -330,11 +331,11 @@ export async function DELETE(request: Request, { params }: {
                 },
             });
         }
-        const { data: video, error: readError } = await supabase
+        const { data: video, error: readError } = await readVideoRowForDelete((columns) => supabase
             .from("videos")
-            .select("storage_path,video_url,user_id,artist_id,producer_id,producer_profile_id")
+            .select(columns)
             .eq("id", id)
-            .maybeSingle();
+            .maybeSingle());
         if (readError) {
             console.error("[api/videos/:id] read before delete failed:", readError);
             return jsonResponse({ error: getErrorMessage(readError) }, 500);
