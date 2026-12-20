@@ -1,3 +1,4 @@
+import { CREATOR_UPLOAD_AGREEMENT_BLOCK_MESSAGE } from "@/lib/creator-upload-agreement-ui";
 import {
     getCurrentPolicyVersion,
     isLegalPolicyType,
@@ -134,7 +135,7 @@ export async function requireCurrentCreatorUploadAgreement(userId: string) {
         return {
             ok: false as const,
             status: 403,
-            error: "You must accept the current Creator / Upload Agreement before uploading. Review it at /legal/creator-upload and accept it during signup or from your account settings.",
+            error: CREATOR_UPLOAD_AGREEMENT_BLOCK_MESSAGE,
             policyPath: "/legal/creator-upload",
             policyType: CREATOR_UPLOAD_POLICY,
         };

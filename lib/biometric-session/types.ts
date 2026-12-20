@@ -7,6 +7,9 @@ export type BiometricEnrollmentRecord = {
     enrolledAt: string;
 };
 
+/** `other_environment`: an enrollment exists on this install for a different Supabase project. */
+export type BiometricEnrollmentScope = "none" | "active" | "other_environment";
+
 export type BiometricSessionPayload = {
     v: typeof import("./constants").BIOMETRIC_SESSION_PAYLOAD_VERSION;
     projectRef: string;

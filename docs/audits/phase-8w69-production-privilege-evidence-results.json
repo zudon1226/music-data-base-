@@ -1,0 +1,152 @@
+{
+  "phase": "8W.69",
+  "collected_at_utc": "2026-12-15T23:55:00Z",
+  "collection_method": "Supabase Dashboard SQL Editor via authenticated IDE browser session",
+  "dashboard_url_project_ref": "aehuszoadgqtbkxsliyy",
+  "dashboard_project_name": "Music Data Base",
+  "approved_release_sha": "fe26aa86524f046c6eff4df9c8dc820e3e67d60a",
+  "privilege_parity_scored": false,
+  "queries": {
+    "4.1_ref_gate": {
+      "status": "success",
+      "rows": [
+        {
+          "db": "postgres"
+        }
+      ]
+    },
+    "4.2_migration_history": {
+      "status": "success",
+      "row_count": 0,
+      "rows": [],
+      "note": "Success. No rows returned"
+    },
+    "4.3_functions": {
+      "status": "success",
+      "row_count": 3,
+      "rows": [
+        {
+          "proname": "prevent_client_account_type_change",
+          "args": "",
+          "security_definer": true,
+          "proconfig": "search_path=public"
+        },
+        {
+          "proname": "prevent_client_admin_role_grant",
+          "args": "",
+          "security_definer": false,
+          "proconfig": "search_path=public"
+        },
+        {
+          "proname": "prevent_client_profile_privilege_change",
+          "args": "",
+          "security_definer": false,
+          "proconfig": "search_path=public"
+        }
+      ],
+      "first_attempt_error": "42601 syntax error (editor fill truncation); re-run via monaco setValue succeeded"
+    },
+    "4.4_triggers": {
+      "status": "success",
+      "row_count": 2,
+      "rows": [
+        {
+          "table_name": "profiles",
+          "tgname": "prevent_client_profile_privilege_change",
+          "tgenabled": "O",
+          "trigger_def": "CREATE TRIGGER prevent_client_profile_privilege_change BEFORE INSERT OR UPDATE ON profiles FOR EACH ROW EXECUTE FUNCTION prevent_client_profile_privilege_change()"
+        },
+        {
+          "table_name": "user_roles",
+          "tgname": "prevent_client_admin_role_grant",
+          "tgenabled": "O",
+          "trigger_def": "CREATE TRIGGER prevent_client_admin_role_grant BEFORE INSERT OR UPDATE ON user_roles FOR EACH ROW EXECUTE FUNCTION prevent_client_admin_role_grant()"
+        }
+      ],
+      "note": "prevent_client_account_type_change trigger not present on profiles (expected)"
+    },
+    "4.5_table_privileges_authenticated": {
+      "status": "success",
+      "row_count": 2,
+      "rows": [
+        {
+          "rel": "profiles",
+          "sel": true,
+          "ins": false,
+          "upd": false,
+          "del": false
+        },
+        {
+          "rel": "user_roles",
+          "sel": true,
+          "ins": false,
+          "upd": false,
+          "del": false
+        }
+      ]
+    },
+    "4.6_column_privileges_profiles_authenticated": {
+      "status": "success",
+      "row_count": 17,
+      "rows": [
+        { "col": "account_type", "can_update": false, "can_insert": false },
+        { "col": "avatar_url", "can_update": true, "can_insert": true },
+        { "col": "banner_url", "can_update": true, "can_insert": true },
+        { "col": "bio", "can_update": true, "can_insert": true },
+        { "col": "city", "can_update": true, "can_insert": true },
+        { "col": "country", "can_update": true, "can_insert": true },
+        { "col": "created_at", "can_update": false, "can_insert": true },
+        { "col": "display_name", "can_update": true, "can_insert": true },
+        { "col": "id", "can_update": false, "can_insert": true },
+        { "col": "is_admin", "can_update": false, "can_insert": false },
+        { "col": "preferred_language", "can_update": true, "can_insert": true },
+        { "col": "public_slug", "can_update": true, "can_insert": true },
+        { "col": "social_links", "can_update": true, "can_insert": true },
+        { "col": "updated_at", "can_update": true, "can_insert": true },
+        { "col": "user_id", "can_update": false, "can_insert": true },
+        { "col": "username", "can_update": true, "can_insert": true },
+        { "col": "website", "can_update": true, "can_insert": true }
+      ]
+    },
+    "4.7a_service_role_table_privileges": {
+      "status": "success",
+      "rows": [
+        {
+          "profiles_upd": true,
+          "profiles_ins": true,
+          "roles_ins": true,
+          "roles_upd": true
+        }
+      ]
+    },
+    "4.7b_is_admin_comment": {
+      "status": "success",
+      "rows": [
+        {
+          "is_admin_comment": "Service-role only. Authenticated clients have no insert or update privilege on this column."
+        }
+      ]
+    },
+    "4.8_production_profile_privilege_snapshot": {
+      "status": "success",
+      "production_profile_privilege_snapshot": {
+        "project_ref": "aehuszoadgqtbkxsliyy",
+        "migration_202610272000": false,
+        "fn_profile_priv": true,
+        "fn_admin_role": true,
+        "trg_profile_priv": true,
+        "trg_admin_role": true,
+        "auth_upd_is_admin": false,
+        "auth_upd_account_type": false,
+        "auth_ins_user_roles": false,
+        "auth_upd_display_name": true,
+        "auth_profiles_del": false,
+        "auth_user_roles_upd": false,
+        "service_profiles_upd": true,
+        "service_roles_ins": true
+      }
+    }
+  },
+  "p0_bundle_complete": true,
+  "p1_p2_complete": true
+}

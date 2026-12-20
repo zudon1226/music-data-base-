@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "@/lib/i18n/provider";
 
 export type ActivityFeedItem = {
@@ -20,6 +20,20 @@ type ActivityFeedPanelProps = {
     onNavigate?: (href: string) => void;
 };
 
+async function fetchActivityFeedItems(
+    userId: string,
+    fetchFn: FetchFn,
+    loadFailedMessage: string,
+): Promise<{ items: ActivityFeedItem[] } | { error: string }> {
+    const response = await fetchFn(`/api/activity-feed?userId=${encodeURIComponent(userId)}&scope=network`, {
+        cache: "no-store",
+        requireAuth: true,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) return { error: String(data.error || loadFailedMessage) };
+    return { items: Array.isArray(data.items) ? data.items : [] };
+}
+
 function formatWhen(value: string, locale: string) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "";
@@ -37,36 +51,51 @@ export function ActivityFeedPanel({ userId, fetchFn, onNavigate }: ActivityFeedP
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
 
-    const load = useCallback(async () => {
+    useEffect(() => {
+        if (!userId) return;
+        let cancelled = false;
+        const load = async () => {
+            setLoading(true);
+            setError("");
+            const result = await fetchActivityFeedItems(userId, fetchFn, t("dashboard.activity.loadFailed"));
+            if (cancelled) return;
+            if ("error" in result) {
+                setError(result.error);
+                setItems([]);
+            }
+            else {
+                setError("");
+                setItems(result.items);
+            }
+            setLoading(false);
+        };
+        void load();
+        return () => {
+            cancelled = true;
+        };
+    }, [fetchFn, t, userId]);
+
+    async function refresh() {
         if (!userId) return;
         setLoading(true);
         setError("");
-        try {
-            const response = await fetchFn(`/api/activity-feed?userId=${encodeURIComponent(userId)}&scope=network`, {
-                cache: "no-store",
-                requireAuth: true,
-            });
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(String(data.error || t("dashboard.activity.loadFailed")));
-            setItems(Array.isArray(data.items) ? data.items : []);
+        const result = await fetchActivityFeedItems(userId, fetchFn, t("dashboard.activity.loadFailed"));
+        if ("error" in result) {
+            setError(result.error);
+            setItems([]);
         }
-        catch (loadError) {
-            setError(loadError instanceof Error ? loadError.message : t("dashboard.activity.loadFailed"));
+        else {
+            setError("");
+            setItems(result.items);
         }
-        finally {
-            setLoading(false);
-        }
-    }, [fetchFn, t, userId]);
-
-    useEffect(() => {
-        void load();
-    }, [load]);
+        setLoading(false);
+    }
 
     return (
         <section className="dashboard-activity-feed" aria-label={t("dashboard.activity.title")}>
             <div className="artist-section-title">
                 <h3>{t("dashboard.activity.title")}</h3>
-                <button disabled={loading} onClick={() => void load()} type="button">
+                <button disabled={loading} onClick={() => void refresh()} type="button">
                     {t("common.refresh")}
                 </button>
             </div>

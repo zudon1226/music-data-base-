@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "@/lib/i18n/provider";
 
 type HiddenRow = {
@@ -23,27 +23,32 @@ export function HiddenContentPanel({ userId, fetchFn }: Props) {
     const [error, setError] = useState("");
     const [pendingId, setPendingId] = useState("");
 
-    const load = useCallback(async () => {
-        if (!userId) return;
-        setError("");
-        try {
-            const response = await fetchFn(`/api/user-hidden-content?userId=${encodeURIComponent(userId)}`, {
-                requireAuth: true,
-                cache: "no-store",
-            });
-            const body = (await response.json().catch(() => ({}))) as { hidden?: HiddenRow[]; error?: string };
-            if (!response.ok) throw new Error(body.error || "Hidden content could not be loaded.");
-            setHidden(Array.isArray(body.hidden) ? body.hidden : []);
-        }
-        catch (caught) {
-            setHidden([]);
-            setError(caught instanceof Error ? caught.message : "Hidden content could not be loaded.");
-        }
-    }, [fetchFn, userId]);
-
     useEffect(() => {
-        void load();
-    }, [load]);
+        if (!userId) return;
+        let cancelled = false;
+        const loadHiddenContent = async () => {
+            try {
+                const response = await fetchFn(`/api/user-hidden-content?userId=${encodeURIComponent(userId)}`, {
+                    requireAuth: true,
+                    cache: "no-store",
+                });
+                const body = (await response.json().catch(() => ({}))) as { hidden?: HiddenRow[]; error?: string };
+                if (cancelled) return;
+                if (!response.ok) throw new Error(body.error || "Hidden content could not be loaded.");
+                setError("");
+                setHidden(Array.isArray(body.hidden) ? body.hidden : []);
+            }
+            catch (caught) {
+                if (cancelled) return;
+                setHidden([]);
+                setError(caught instanceof Error ? caught.message : "Hidden content could not be loaded.");
+            }
+        };
+        void loadHiddenContent();
+        return () => {
+            cancelled = true;
+        };
+    }, [fetchFn, userId]);
 
     async function unhide(row: HiddenRow) {
         setPendingId(row.id);

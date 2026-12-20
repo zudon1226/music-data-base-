@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "@/lib/i18n/provider";
 
 type FetchFn = (path: string, init?: RequestInit & { requireAuth?: boolean }) => Promise<Response>;
@@ -30,6 +30,20 @@ type InsightsPayload = {
     };
 };
 
+async function fetchCreatorInsightsPayload(
+    userId: string,
+    fetchFn: FetchFn,
+    loadFailedMessage: string,
+): Promise<InsightsPayload | { error: string }> {
+    const response = await fetchFn(`/api/creator-insights?userId=${encodeURIComponent(userId)}`, {
+        cache: "no-store",
+        requireAuth: true,
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) return { error: String(payload.error || loadFailedMessage) };
+    return payload as InsightsPayload;
+}
+
 function money(cents: number) {
     return `$${(Math.max(0, cents) / 100).toFixed(2)}`;
 }
@@ -40,30 +54,45 @@ export function CreatorInsightsPanel({ userId, fetchFn }: CreatorInsightsPanelPr
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
 
-    const load = useCallback(async () => {
+    useEffect(() => {
+        if (!userId) return;
+        let cancelled = false;
+        const load = async () => {
+            setLoading(true);
+            setError("");
+            const result = await fetchCreatorInsightsPayload(userId, fetchFn, t("dashboard.insights.loadFailed"));
+            if (cancelled) return;
+            if ("error" in result) {
+                setData(null);
+                setError(result.error);
+            }
+            else {
+                setError("");
+                setData(result);
+            }
+            setLoading(false);
+        };
+        void load();
+        return () => {
+            cancelled = true;
+        };
+    }, [fetchFn, t, userId]);
+
+    async function refresh() {
         if (!userId) return;
         setLoading(true);
         setError("");
-        try {
-            const response = await fetchFn(`/api/creator-insights?userId=${encodeURIComponent(userId)}`, {
-                cache: "no-store",
-                requireAuth: true,
-            });
-            const payload = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(String(payload.error || t("dashboard.insights.loadFailed")));
-            setData(payload);
+        const result = await fetchCreatorInsightsPayload(userId, fetchFn, t("dashboard.insights.loadFailed"));
+        if ("error" in result) {
+            setData(null);
+            setError(result.error);
         }
-        catch (loadError) {
-            setError(loadError instanceof Error ? loadError.message : t("dashboard.insights.loadFailed"));
+        else {
+            setError("");
+            setData(result);
         }
-        finally {
-            setLoading(false);
-        }
-    }, [fetchFn, t, userId]);
-
-    useEffect(() => {
-        void load();
-    }, [load]);
+        setLoading(false);
+    }
 
     const widgets = data?.widgets;
     const insights = data?.insights;
@@ -72,7 +101,7 @@ export function CreatorInsightsPanel({ userId, fetchFn }: CreatorInsightsPanelPr
         <section className="creator-insights-panel" aria-label={t("dashboard.insights.title")}>
             <div className="artist-section-title">
                 <h3>{t("dashboard.widgets.title")}</h3>
-                <button disabled={loading} onClick={() => void load()} type="button">
+                <button disabled={loading} onClick={() => void refresh()} type="button">
                     {t("common.refresh")}
                 </button>
             </div>

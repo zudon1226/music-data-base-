@@ -1,5 +1,6 @@
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { resolveSupabaseAuthStorageKey } from "../auth-session";
+import { resolveBrowserSupabaseProjectSelection } from "../supabase-config";
 import { isBiometricSessionPlatform } from "./platform";
 import {
     BIOMETRIC_ENROLLMENT_STORAGE_KEY,
@@ -21,6 +22,7 @@ import type {
     BiometricUnlockResult,
     BiometricAvailability,
     BiometricEnrollmentRecord,
+    BiometricEnrollmentScope,
 } from "./types";
 
 let activePort: BiometricNativePort | null = null;
@@ -61,6 +63,29 @@ async function resolvePort(): Promise<BiometricNativePort | null> {
     }
     activePort = createCapacitorBiometricNativePort();
     return activePort;
+}
+
+/**
+ * Secure storage is per app install, but one install can load builds for different Supabase
+ * projects (Production vs. staging). Stored tokens must only ever be replayed against the
+ * project they were issued by. When the active project cannot be resolved, prior behavior holds.
+ */
+function enrollmentMatchesActiveProject(enrollment: BiometricEnrollmentRecord) {
+    let activeRef = "";
+    try {
+        activeRef = resolveBrowserSupabaseProjectSelection().projectRef;
+    }
+    catch {
+        return true;
+    }
+    return !activeRef || activeRef === enrollment.projectRef;
+}
+
+function classifyEnrollment(enrollment: BiometricEnrollmentRecord | null): BiometricEnrollmentScope {
+    if (!enrollment?.enabled) {
+        return "none";
+    }
+    return enrollmentMatchesActiveProject(enrollment) ? "active" : "other_environment";
 }
 
 export function isBiometricMemoryUnlocked() {
@@ -110,7 +135,7 @@ export function createBiometricGatedAuthStorage(): Storage {
 async function persistProtectedSessionFromMemory() {
     const port = await resolvePort();
     const enrollment = await readEnrollment();
-    if (!port || !enrollment?.enabled || !memoryUnlocked) {
+    if (!port || !enrollment?.enabled || !memoryUnlocked || !enrollmentMatchesActiveProject(enrollment)) {
         return;
     }
     const storageKey = resolveSupabaseAuthStorageKey();
@@ -189,21 +214,30 @@ export async function readEnrollment(): Promise<BiometricEnrollmentRecord | null
     return enrollmentCache;
 }
 
-export async function isBiometricUnlockEnabled(): Promise<boolean> {
-    const enrollment = await readEnrollment();
-    return Boolean(enrollment?.enabled);
+/** Reads only the enrollment record; never the stored session payload. */
+export async function readBiometricEnrollmentScope(): Promise<BiometricEnrollmentScope> {
+    return classifyEnrollment(await readEnrollment());
 }
 
-export async function prepareBiometricColdStart(): Promise<"none" | "locked" | "web"> {
+/** True only for an enrollment that belongs to the active Supabase project. */
+export async function isBiometricUnlockEnabled(): Promise<boolean> {
+    return (await readBiometricEnrollmentScope()) === "active";
+}
+
+/**
+ * Another environment's enrollment leaves this one unlocked: nothing here is biometric-protected,
+ * and the foreign enrollment and session payload are left untouched.
+ */
+export async function prepareBiometricColdStart(): Promise<"none" | "locked" | "web" | "other_environment"> {
     const port = await resolvePort();
     if (!port) {
         return "web";
     }
-    const enrollment = await readEnrollment();
-    if (!enrollment?.enabled) {
+    const scope = classifyEnrollment(await readEnrollment());
+    if (scope !== "active") {
         memoryUnlocked = true;
         runtimeLocked = false;
-        return "none";
+        return scope === "other_environment" ? "other_environment" : "none";
     }
     runtimeLocked = true;
     memoryUnlocked = false;
@@ -230,6 +264,14 @@ export async function enrollBiometricSession(
     const port = await resolvePort();
     if (!port) {
         return { ok: false, code: "web_only", message: "Biometric unlock is only available in the mobile app." };
+    }
+    const existing = await readEnrollment();
+    if (existing?.enabled && (existing.projectRef !== projectRef || !enrollmentMatchesActiveProject(existing))) {
+        return {
+            ok: false,
+            code: "project_mismatch",
+            message: "Biometric unlock on this device is set up for a different Music Data Base environment.",
+        };
     }
     const availability = await port.checkAvailability();
     if (!availability.hardwareAvailable && !availability.deviceIsSecure) {
@@ -273,6 +315,13 @@ export async function unlockBiometricSession(
     const enrollment = await readEnrollment();
     if (!enrollment?.enabled) {
         return { ok: false, code: "not_enrolled", message: "Biometric unlock is not enabled." };
+    }
+    if (!enrollmentMatchesActiveProject(enrollment)) {
+        return {
+            ok: false,
+            code: "project_mismatch",
+            message: "Biometric unlock was set up for a different Music Data Base environment. Sign in with your password.",
+        };
     }
     const auth = await port.authenticate(BIOMETRIC_UNLOCK_REASON, true);
     if (!auth.ok) {

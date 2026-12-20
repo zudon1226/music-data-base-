@@ -29,7 +29,7 @@ export function createSupabaseAuthStorage(): Storage {
 }
 
 /** Native boot — call before the first Supabase client is created. */
-export async function prepareSupabaseAuthStorageForNativeBoot(): Promise<"web" | "none" | "locked"> {
+export async function prepareSupabaseAuthStorageForNativeBoot(): Promise<"web" | "none" | "locked" | "other_environment"> {
     const { isBiometricSessionPlatform } = await import("./biometric-session/platform");
     if (!(await isBiometricSessionPlatform())) {
         markSupabaseAuthStorageBiometricMode(false);

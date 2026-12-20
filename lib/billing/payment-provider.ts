@@ -106,7 +106,7 @@ export function requireLiveCheckoutProvider(providerId?: PaymentProviderId | str
         throw new Error(CHECKOUT_UNAVAILABLE_MESSAGE);
     }
 
-    let id = (requested || getDefaultPaymentProviderId()) as PaymentProviderId;
+    const id = (requested || getDefaultPaymentProviderId()) as PaymentProviderId;
     if (id === "test" && !isBillingTestProviderAllowed()) {
         throw new Error(CHECKOUT_UNAVAILABLE_MESSAGE);
     }

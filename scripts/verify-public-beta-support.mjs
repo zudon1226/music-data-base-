@@ -6,16 +6,24 @@ import { createClient } from "@supabase/supabase-js";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createTsJiti } from "../lib/test-ts-jiti.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const STAGING_SUPABASE_REF = "jzlegcbotqfzevtczwhx";
+const PRODUCTION_SUPABASE_REF = "aehuszoadgqtbkxsliyy";
 
 function read(rel) {
     return readFileSync(join(root, rel), "utf8");
 }
 
-function loadEnv() {
-    const env = { ...process.env };
-    const path = join(root, ".env.local");
+function normalizeSupabaseUrl(url) {
+    const trimmed = String(url || "").trim();
+    if (!trimmed) return "";
+    return trimmed.replace(/\/+$/, "");
+}
+
+function mergeEnvFile(env, relPath) {
+    const path = join(root, relPath);
     if (!existsSync(path)) return env;
     for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
         const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
@@ -23,6 +31,22 @@ function loadEnv() {
         env[match[1]] = match[2].replace(/^['"]|['"]$/g, "");
     }
     return env;
+}
+
+function loadEnv() {
+    let env = { ...process.env };
+    env = mergeEnvFile(env, ".env.local");
+    if (process.env.MDB_SUPPORT_VERIFY_STAGING === "1") {
+        env = mergeEnvFile(env, ".env.staging.local");
+    }
+    if (env.NEXT_PUBLIC_SUPABASE_URL) {
+        env.NEXT_PUBLIC_SUPABASE_URL = normalizeSupabaseUrl(env.NEXT_PUBLIC_SUPABASE_URL);
+    }
+    return env;
+}
+
+function supabaseUrlRef(url) {
+    return url.match(/https:\/\/([a-z0-9]+)\.supabase/)?.[1] || "";
 }
 
 function record(name, ok, detail = "") {
@@ -36,6 +60,7 @@ const adminRoute = read("app/api/admin/support/tickets/route.ts");
 const adminDashboard = read("components/support/admin-support-dashboard.tsx");
 const supportTicketsLib = read("lib/support-tickets.ts");
 const errorsRoute = read("app/api/platform/errors/route.ts");
+const reportingLib = read("lib/platform-error-reporting.ts");
 const en = read("lib/i18n/messages/en.ts");
 const page = read("app/page.tsx");
 
@@ -44,8 +69,40 @@ record("migration support-attachments bucket", migration.includes("support-attac
 record("migration admin_notes guard", migration.includes("support_tickets_block_user_admin_notes"));
 record("user API strips admin_notes select", !ticketsRoute.includes("admin_notes"));
 record("admin API includes admin_notes", adminRoute.includes("admin_notes"));
-record("platform errors redaction", errorsRoute.includes("redactSupportText"));
+record(
+    "platform errors POST uses sanitizePlatformErrorDetails",
+    errorsRoute.includes("sanitizePlatformErrorDetails"),
+);
+record(
+    "platform errors reporting redaction lib",
+    reportingLib.includes("redactSupportText") && reportingLib.includes("BLOCKED_DETAIL_KEYS"),
+);
 record("platform errors auth on GET user", errorsRoute.includes("resolveStrictRequestUserId") && errorsRoute.includes("isAdminUserId"));
+
+function testPlatformErrorSanitizationRuntime() {
+    const jiti = createTsJiti();
+    const { sanitizePlatformErrorDetails, sanitizePlatformErrorMessage } = jiti("./platform-error-reporting.ts");
+    const details = sanitizePlatformErrorDetails({
+        authorization: "Bearer secret-token",
+        safe: "ok",
+        access_token: "leak",
+    });
+    const message = sanitizePlatformErrorMessage("whsec_abc123 sk_test_xyz");
+    const detailsJson = JSON.stringify(details);
+    record(
+        "platform errors sanitizePlatformErrorDetails runtime",
+        details.authorization === "[redacted]"
+            && details.access_token === "[redacted]"
+            && details.safe === "ok"
+            && !detailsJson.includes("secret-token"),
+    );
+    record(
+        "platform errors sanitizePlatformErrorMessage runtime",
+        !message.includes("whsec_abc123") && message.includes("[redacted]"),
+    );
+}
+
+testPlatformErrorSanitizationRuntime();
 record("upload error CTA", page.includes("Report this upload problem"));
 record("profile support panel", page.includes("SupportReportPanel"));
 record("admin dashboard wired", page.includes("AdminSupportDashboard"));
@@ -84,6 +141,15 @@ const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
 async function liveChecks() {
     if (!url || !serviceKey || !anonKey) {
         console.log("SKIP live checks — Supabase env incomplete.");
+        return;
+    }
+    const ref = supabaseUrlRef(url);
+    if (ref === PRODUCTION_SUPABASE_REF) {
+        console.log("SKIP live checks — refusing Production Supabase ref.");
+        return;
+    }
+    if (ref !== STAGING_SUPABASE_REF) {
+        console.log("SKIP live checks — Supabase ref is not the locked staging ref.");
         return;
     }
     const admin = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });

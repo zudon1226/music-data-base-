@@ -90,6 +90,7 @@ export function RingtoneMarketplaceWorkspace({
     const [pending, startTransition] = useTransition();
     const purchaseLockRef = useRef(false);
     const downloadLockRef = useRef(false);
+    const [routeSync, setRouteSync] = useState({ destination, initialRingtoneId });
 
     useEffect(() => {
         const mq = window.matchMedia("(min-width: 821px)");
@@ -99,14 +100,15 @@ export function RingtoneMarketplaceWorkspace({
         return () => mq.removeEventListener("change", sync);
     }, []);
 
-    useEffect(() => {
+    if (routeSync.destination !== destination || routeSync.initialRingtoneId !== initialRingtoneId) {
+        setRouteSync({ destination, initialRingtoneId });
         setDetailId(initialRingtoneId);
         setDetail(null);
         setRelated([]);
         setMoreFromCreator([]);
         setError("");
         setStatusMessage("");
-    }, [destination, initialRingtoneId]);
+    }
 
     async function loadMarketplace(nextPage = page) {
         setError("");

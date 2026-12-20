@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { parseFollowApiState } from "@/lib/dashboard/parse-follow-api-state";
+import { useEffect, useState } from "react";
 import { useTranslation } from "@/lib/i18n/provider";
 
 type FetchFn = (path: string, init?: RequestInit & { requireAuth?: boolean }) => Promise<Response>;
@@ -32,22 +33,26 @@ export function FollowButton({
     const [followerCount, setFollowerCount] = useState(initialFollowerCount);
     const [busy, setBusy] = useState(false);
 
-    const refresh = useCallback(async () => {
-        if (!viewerUserId || !targetUserId) return;
-        const response = await fetchFn(
-            `/api/follows?userId=${encodeURIComponent(viewerUserId)}&targetUserId=${encodeURIComponent(targetUserId)}`,
-            { cache: "no-store", requireAuth: true },
-        );
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) return;
-        setIsFollowing(Boolean(data.isFollowing));
-        setIsMutual(Boolean(data.isMutual));
-        setFollowerCount(Number(data.followerCount || 0));
-    }, [fetchFn, targetUserId, viewerUserId]);
-
     useEffect(() => {
-        void refresh();
-    }, [refresh]);
+        if (!viewerUserId || !targetUserId) return;
+        let cancelled = false;
+        const loadFollowState = async () => {
+            const response = await fetchFn(
+                `/api/follows?userId=${encodeURIComponent(viewerUserId)}&targetUserId=${encodeURIComponent(targetUserId)}`,
+                { cache: "no-store", requireAuth: true },
+            );
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || cancelled) return;
+            const next = parseFollowApiState(data);
+            setIsFollowing(next.isFollowing);
+            setIsMutual(next.isMutual);
+            setFollowerCount(next.followerCount);
+        };
+        void loadFollowState();
+        return () => {
+            cancelled = true;
+        };
+    }, [fetchFn, targetUserId, viewerUserId]);
 
     async function toggle() {
         if (!viewerUserId || !targetUserId || busy || disabled) return;
@@ -65,11 +70,7 @@ export function FollowButton({
             });
             const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(String(data.error || t("dashboard.follow.failed")));
-            const next = {
-                isFollowing: Boolean(data.isFollowing),
-                isMutual: Boolean(data.isMutual),
-                followerCount: Number(data.followerCount || 0),
-            };
+            const next = parseFollowApiState(data);
             setIsFollowing(next.isFollowing);
             setIsMutual(next.isMutual);
             setFollowerCount(next.followerCount);

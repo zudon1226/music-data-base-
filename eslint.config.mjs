@@ -17,6 +17,8 @@ const eslintConfig = defineConfig([
     "app/page_v*.tsx",
     "app/page-dev.tsx",
     "app/page-test.tsx",
+    // Gitignored isolation / scratch (see .gitignore tmp/)
+    "tmp/**",
   ]),
 ]);
 

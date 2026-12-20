@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "@/lib/i18n/provider";
 
 type BlockRow = {
@@ -24,27 +24,32 @@ export function BlockedUsersPanel({ userId, fetchFn }: Props) {
     const [error, setError] = useState("");
     const [pendingId, setPendingId] = useState("");
 
-    const load = useCallback(async () => {
-        if (!userId) return;
-        setError("");
-        try {
-            const response = await fetchFn(`/api/blocked-users?userId=${encodeURIComponent(userId)}`, {
-                requireAuth: true,
-                cache: "no-store",
-            });
-            const body = (await response.json().catch(() => ({}))) as { blocks?: BlockRow[]; error?: string };
-            if (!response.ok) throw new Error(body.error || "Blocked users could not be loaded.");
-            setBlocks(Array.isArray(body.blocks) ? body.blocks : []);
-        }
-        catch (caught) {
-            setBlocks([]);
-            setError(caught instanceof Error ? caught.message : "Blocked users could not be loaded.");
-        }
-    }, [fetchFn, userId]);
-
     useEffect(() => {
-        void load();
-    }, [load]);
+        if (!userId) return;
+        let cancelled = false;
+        const loadBlockedUsers = async () => {
+            try {
+                const response = await fetchFn(`/api/blocked-users?userId=${encodeURIComponent(userId)}`, {
+                    requireAuth: true,
+                    cache: "no-store",
+                });
+                const body = (await response.json().catch(() => ({}))) as { blocks?: BlockRow[]; error?: string };
+                if (cancelled) return;
+                if (!response.ok) throw new Error(body.error || "Blocked users could not be loaded.");
+                setError("");
+                setBlocks(Array.isArray(body.blocks) ? body.blocks : []);
+            }
+            catch (caught) {
+                if (cancelled) return;
+                setBlocks([]);
+                setError(caught instanceof Error ? caught.message : "Blocked users could not be loaded.");
+            }
+        };
+        void loadBlockedUsers();
+        return () => {
+            cancelled = true;
+        };
+    }, [fetchFn, userId]);
 
     async function unblock(block: BlockRow) {
         setPendingId(block.id);

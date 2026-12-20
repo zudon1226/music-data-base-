@@ -1,0 +1,34 @@
+/**
+ * Play App Signing upload-key configuration (env only — never commit keystore or passwords).
+ *
+ * Required for Play-submission-ready signed release bundles:
+ *   MDB_ANDROID_UPLOAD_KEYSTORE_PATH
+ *   MDB_ANDROID_UPLOAD_KEYSTORE_PASSWORD
+ *   MDB_ANDROID_UPLOAD_KEY_ALIAS
+ *   MDB_ANDROID_UPLOAD_KEY_PASSWORD  (optional; defaults to keystore password)
+ */
+def mdbUploadKeystorePath = (System.getenv("MDB_ANDROID_UPLOAD_KEYSTORE_PATH") ?: "").trim()
+def mdbUploadStorePassword = System.getenv("MDB_ANDROID_UPLOAD_KEYSTORE_PASSWORD") ?: ""
+def mdbUploadKeyAlias = (System.getenv("MDB_ANDROID_UPLOAD_KEY_ALIAS") ?: "").trim()
+def mdbUploadKeyPassword = System.getenv("MDB_ANDROID_UPLOAD_KEY_PASSWORD") ?: mdbUploadStorePassword
+
+def mdbUploadKeystoreFile = mdbUploadKeystorePath ? file(mdbUploadKeystorePath) : null
+def mdbUploadSigningReady = mdbUploadKeystorePath
+    && mdbUploadStorePassword
+    && mdbUploadKeyAlias
+    && mdbUploadKeyPassword
+    && mdbUploadKeystoreFile.exists()
+
+if (mdbUploadSigningReady) {
+    android.signingConfigs {
+        mdbUploadRelease {
+            storeFile mdbUploadKeystoreFile
+            storePassword mdbUploadStorePassword
+            keyAlias mdbUploadKeyAlias
+            keyPassword mdbUploadKeyPassword
+        }
+    }
+    android.buildTypes.release.signingConfig android.signingConfigs.mdbUploadRelease
+}
+
+android.buildTypes.release.ext.mdbUploadSigningReady = mdbUploadSigningReady
