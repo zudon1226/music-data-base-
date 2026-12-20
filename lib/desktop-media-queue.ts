@@ -7,6 +7,8 @@ import {
 } from "./song-storage-path";
 import { isPrivateSongsBucketPlaybackRequired } from "./song-private-bucket-policy";
 import { isPrivateVideosBucketPlaybackRequired } from "./video-private-bucket-policy";
+import { createOncePerKeyGate, presentFieldNames } from "./media-log-diagnostics";
+import { isDeferredSignedPlaybackRecordEligible, isSignedStorageUrl } from "./video-deferred-signed-playback";
 
 export type MediaQueueType = "song" | "video";
 
@@ -67,6 +69,7 @@ export type NormalizeSongResult = {
 
 const VIDEOS_BUCKET = "videos";
 const SONGS_BUCKET = SONGS_BUCKET_ID;
+const queueVideoNormalizeWarningGate = createOncePerKeyGate();
 
 function clean(value: unknown) {
     return typeof value === "string" ? value.trim() : "";
@@ -82,6 +85,30 @@ function firstNonEmpty(record: Record<string, unknown>, keys: string[]) {
 
 function isUuid(value: string) {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+const ISO_TIMESTAMP_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)?)?$/i;
+
+/**
+ * Returns the value only when it is a real ISO-8601 date/timestamp (as stored in `source_created_at`).
+ * Display labels produced for the UI ("5d ago", "Just now", "Dec 14, 2026") yield null.
+ */
+export function toQueueTimestamp(value: unknown): string | null {
+    const text = clean(value);
+    const match = ISO_TIMESTAMP_PATTERN.exec(text);
+    if (!match) return null;
+    const [, year, month, day] = match.map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+    return text;
+}
+
+function firstTimestamp(record: Record<string, unknown>, keys: string[]) {
+    for (const key of keys) {
+        const value = toQueueTimestamp(record[key]);
+        if (value) return value;
+    }
+    return null;
 }
 
 function parseDuration(value: unknown): number | null {
@@ -181,7 +208,7 @@ export function resolveVideoPlayableUrl(input: Record<string, unknown>): {
         storage_path: storagePath,
     });
 
-    if (resolved.ok) {
+    if (resolved.ok && !isSignedStorageUrl(resolved.playableUrl)) {
         if (!storagePath) {
             const fromPublic = extractStoragePathFromPublicUrl(resolved.playableUrl, VIDEOS_BUCKET);
             if (fromPublic) storagePath = normalizeStoragePath(fromPublic, VIDEOS_BUCKET);
@@ -197,7 +224,7 @@ export function resolveVideoPlayableUrl(input: Record<string, unknown>): {
 
     // Fallback: keep any durable non-blocked HTTP URL so enqueue never loses a valid videoUrl.
     for (const candidate of urlKeys.map((key) => clean(input[key])).filter(Boolean)) {
-        if (isUploadApiUrl(candidate) || candidate.startsWith("blob:") || candidate.startsWith("data:")) {
+        if (isUploadApiUrl(candidate) || candidate.startsWith("blob:") || candidate.startsWith("data:") || isSignedStorageUrl(candidate)) {
             continue;
         }
         if (videoBucketPrivate && isPublicSupabaseVideoUrl(candidate)) {
@@ -251,7 +278,7 @@ export function resolveSongPlayableUrl(input: Record<string, unknown>): {
     const songsBucketPrivate = isPrivateSongsBucketPlaybackRequired();
 
     for (const candidate of candidates) {
-        if (isUploadApiUrl(candidate) || candidate.startsWith("blob:") || candidate.startsWith("data:")) {
+        if (isUploadApiUrl(candidate) || candidate.startsWith("blob:") || candidate.startsWith("data:") || isSignedStorageUrl(candidate)) {
             continue;
         }
         if (songsBucketPrivate && isPermanentPublicSongStorageUrl(candidate)) {
@@ -311,6 +338,14 @@ export function isVideoQueueItem(item: MediaQueueItem): item is VideoQueueItem {
     return item.mediaType === "video";
 }
 
+/**
+ * Private-bucket catalog videos have no durable URL and play through `POST /api/videos/{id}/playback`.
+ * They may sit in the queue with an empty `playableUrl` under the same rule as deferred signed playback.
+ */
+export function isDeferredSignedVideoQueueCandidate(record: Record<string, unknown>) {
+    return isDeferredSignedPlaybackRecordEligible(record, isPrivateVideosBucketPlaybackRequired());
+}
+
 export function normalizeVideoToQueueItem(input: Record<string, unknown>): NormalizeVideoResult {
     const id = clean(input.id);
     const resolved = resolveVideoPlayableUrl(input);
@@ -323,12 +358,14 @@ export function normalizeVideoToQueueItem(input: Record<string, unknown>): Norma
             error: "Video is missing an id and cannot be queued.",
         };
     }
-    if (!resolved.playableUrl) {
-        if (typeof process === "undefined" || process.env.NODE_ENV !== "production") {
+    const deferredSignedPlayback = !resolved.playableUrl
+        && isDeferredSignedVideoQueueCandidate({ ...input, id, storagePath: resolved.storagePath });
+    if (!resolved.playableUrl && !deferredSignedPlayback) {
+        if ((typeof process === "undefined" || process.env.NODE_ENV !== "production") && queueVideoNormalizeWarningGate(id)) {
             console.warn("[media-queue] video normalize failed — no playable URL", {
                 id,
-                sourceUrls: resolved.sourceUrls,
-                storagePath: resolved.storagePath,
+                sourceFields: presentFieldNames(resolved.sourceUrls),
+                hasStoragePath: Boolean(resolved.storagePath),
                 inputKeys: Object.keys(input),
             });
         }
@@ -356,15 +393,15 @@ export function normalizeVideoToQueueItem(input: Record<string, unknown>): Norma
         ownerId: firstNonEmpty(input, ["ownerId", "user_id", "userId"]) || null,
         albumId: firstNonEmpty(input, ["albumId", "album_id"]) || null,
         duration: parseDuration(input.duration ?? input.durationSeconds ?? input.time),
-        createdAt: firstNonEmpty(input, ["createdAt", "created_at", "uploaded"]) || null,
+        createdAt: firstTimestamp(input, ["createdAt", "created_at", "uploaded"]),
     };
 
     if (typeof process === "undefined" || process.env.NODE_ENV !== "production") {
         console.info("[media-queue] video normalized", {
             id: item.id,
-            playableUrl: item.playableUrl,
-            storagePath: item.storagePath,
-            sourceUrls: resolved.sourceUrls,
+            sourceFields: presentFieldNames(resolved.sourceUrls),
+            hasStoragePath: Boolean(item.storagePath),
+            deferredSignedPlayback,
         });
     }
 
@@ -412,7 +449,7 @@ export function normalizeSongToQueueItem(input: Record<string, unknown>): Normal
         ownerId: firstNonEmpty(input, ["ownerId", "user_id", "userId"]) || null,
         albumId: firstNonEmpty(input, ["albumId", "album_id"]) || null,
         duration: parseDuration(input.duration ?? input.durationSeconds ?? input.time),
-        createdAt: firstNonEmpty(input, ["createdAt", "created_at", "uploaded"]) || null,
+        createdAt: firstTimestamp(input, ["createdAt", "created_at", "uploaded"]),
     };
 
     return {
@@ -438,14 +475,33 @@ export function isMediaQueueItem(value: unknown): value is MediaQueueItem {
     const record = value as Record<string, unknown>;
     const mediaType = clean(record.mediaType);
     const id = clean(record.id);
+    if (!id || (mediaType !== "song" && mediaType !== "video")) return false;
     const playableUrl = clean(record.playableUrl) || clean(record.videoUrl) || clean(record.audioUrl) || clean(record.audio);
-    return Boolean(id && playableUrl && (mediaType === "song" || mediaType === "video"));
+    if (playableUrl) return !isSignedStorageUrl(playableUrl);
+    return mediaType === "video" && isDeferredSignedVideoQueueCandidate(record);
+}
+
+const QUEUE_URL_KEYS = ["playableUrl", "videoUrl", "video_url", "audioUrl", "audio_url", "audio"];
+
+/** Signed storage URLs expire and carry an access token, so a queue item never keeps one. */
+export function withoutSignedQueueUrls(value: unknown): unknown {
+    if (!value || typeof value !== "object") return value;
+    const record = value as Record<string, unknown>;
+    const signedKeys = QUEUE_URL_KEYS.filter((key) => typeof record[key] === "string" && isSignedStorageUrl(record[key] as string));
+    if (signedKeys.length === 0) return value;
+    const next: Record<string, unknown> = { ...record };
+    for (const key of signedKeys) next[key] = "";
+    if (clean(next.mediaType) === "song" && !clean(next.playableUrl)) {
+        next.playableUrl = resolveSongPlayableUrl(next).playableUrl;
+    }
+    return next;
 }
 
 export function uniqueMediaQueueItems(items: Array<MediaQueueItem | unknown>) {
     const seen = new Set<string>();
     const next: MediaQueueItem[] = [];
-    for (const value of items) {
+    for (const raw of items) {
+        const value = withoutSignedQueueUrls(raw);
         if (!isMediaQueueItem(value)) continue;
         const key = mediaQueueItemKey(value);
         if (seen.has(key)) continue;

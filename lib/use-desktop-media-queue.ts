@@ -618,16 +618,20 @@ export function useDesktopMediaQueue(options: {
         setState(next);
     }, []);
 
-    /** Drop queue items whose song/video IDs are no longer in the live catalog. */
-    const pruneCatalogOrphans = useCallback((validSongIds: Set<string>, validVideoIds: Set<string>) => {
+    /**
+     * Drop queue items whose song/video IDs are no longer in the live catalog.
+     * Pass null for a media type whose catalog was not freshly loaded by the caller;
+     * those items are kept, because a stale or not-yet-loaded catalog would wipe them.
+     */
+    const pruneCatalogOrphans = useCallback((validSongIds: Set<string> | null, validVideoIds: Set<string> | null) => {
         const userId = ensureHydrated("pruneCatalogOrphans");
         if (!userId) return 0;
         const previous = stateRef.current;
         const nextItems = uniqueMediaQueueItems(previous.items).filter((item) => {
             const id = String(item.id || "").trim();
             if (!id) return false;
-            if (item.mediaType === "video") return validVideoIds.has(id);
-            return validSongIds.has(id);
+            const validIds = item.mediaType === "video" ? validVideoIds : validSongIds;
+            return validIds ? validIds.has(id) : true;
         });
         if (nextItems.length === previous.items.length) return 0;
         const removed = previous.items.length - nextItems.length;

@@ -148,7 +148,8 @@ export async function POST(request: Request) {
             const itemType = body.itemType ? String(body.itemType) : null;
             const itemId = body.itemId ? String(body.itemId) : null;
             const href = String(body.href || defaultHrefForNotification(kind, itemType, itemId));
-            const eventKey = body.eventKey ? String(body.eventKey).slice(0, 180) : null;
+            // notifications.event_key is NOT NULL DEFAULT ''; an explicit null overrides the default and fails the insert.
+            const eventKey = body.eventKey ? String(body.eventKey).slice(0, 180) : "";
             const insert = {
                 user_id: userId,
                 title,

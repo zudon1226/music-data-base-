@@ -2,7 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getErrorMessage, getSupabaseLibraryClient, getSupabaseServerClient } from "@/lib/server-supabase";
 import {
     isMediaQueueItem,
+    toQueueTimestamp,
     uniqueMediaQueueItems,
+    withoutSignedQueueUrls,
     type MediaQueueItem,
 } from "@/lib/desktop-media-queue";
 
@@ -14,7 +16,7 @@ function isMissingQueueTable(error: unknown) {
     return code === "42P01" || code === "PGRST205";
 }
 
-function rowToItem(row: Record<string, unknown>): MediaQueueItem | null {
+export function rowToItem(row: Record<string, unknown>): MediaQueueItem | null {
     const mediaType = String(row.media_type || "").trim();
     if (mediaType !== "song" && mediaType !== "video") return null;
     const artistName = String(row.artist_name || "").trim() || "Unknown";
@@ -34,7 +36,8 @@ function rowToItem(row: Record<string, unknown>): MediaQueueItem | null {
         duration: typeof row.duration_seconds === "number" ? row.duration_seconds : null,
         createdAt: row.source_created_at == null ? null : String(row.source_created_at),
     } as MediaQueueItem;
-    return isMediaQueueItem(item) ? item : null;
+    const sanitized = withoutSignedQueueUrls(item);
+    return isMediaQueueItem(sanitized) ? sanitized : null;
 }
 
 async function ensureQueueBucket() {
@@ -302,7 +305,7 @@ export async function saveMediaQueue(
             owner_id: item.ownerId,
             album_id: item.albumId,
             duration_seconds: item.duration,
-            source_created_at: item.createdAt,
+            source_created_at: toQueueTimestamp(item.createdAt),
             updated_at: new Date().toISOString(),
         }));
         const { error: insertError } = await supabase
@@ -424,7 +427,7 @@ export async function removeMediaFromAllStoredQueues(
                         owner_id: item.ownerId,
                         album_id: item.albumId,
                         duration_seconds: item.duration,
-                        source_created_at: item.createdAt,
+                        source_created_at: toQueueTimestamp(item.createdAt),
                         updated_at: new Date().toISOString(),
                     })),
                 );

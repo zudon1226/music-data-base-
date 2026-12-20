@@ -143,7 +143,7 @@ export function FoundingMemberGate({
                 margin: 0;
                 background:
                   linear-gradient(90deg, rgba(3, 8, 5, 0.9), rgba(3, 8, 5, 0.5)),
-                  url("https://images.unsplash.com/photo-1516280440614-37939bbacd81?auto=format&fit=crop&w=1600&q=80");
+                  url("/images/mdb-entry-background.jpg");
                 background-size: cover;
                 background-position: center;
                 color: white;
