@@ -75,7 +75,7 @@ export function AccountDeletePanel({ disabled, fetchFn, onDeleted }: Props) {
             <p>{t("accountDeletion.warningBody")}</p>
             {!open ? (
                 <button
-                    className="account-deletion-open"
+                    className="account-deletion-open mdb-action-btn mdb-action-btn--danger"
                     onClick={() => {
                         setOpen(true);
                         setError("");
@@ -114,6 +114,7 @@ export function AccountDeletePanel({ disabled, fetchFn, onDeleted }: Props) {
                     {success ? <p className="profile-feedback profile-feedback-success" role="status">{success}</p> : null}
                     <div className="account-deletion-actions">
                         <button
+                            className="mdb-action-btn mdb-action-btn--secondary"
                             disabled={busy}
                             onClick={() => {
                                 setOpen(false);
@@ -126,7 +127,7 @@ export function AccountDeletePanel({ disabled, fetchFn, onDeleted }: Props) {
                             {t("common.cancel")}
                         </button>
                         <button
-                            className="account-deletion-submit"
+                            className="account-deletion-submit mdb-action-btn mdb-action-btn--danger"
                             disabled={busy || !confirmed || confirmText.trim() !== "DELETE"}
                             onClick={() => void handleDelete()}
                             type="button"

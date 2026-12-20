@@ -7,7 +7,6 @@ import {
     type FoundingRole,
     isInviteExpired,
     normalizeInviteCode,
-    podcasterInviteRoleError,
     resolveInviteStatus,
 } from "@/lib/founding-onboarding";
 import {
@@ -83,22 +82,6 @@ export async function validateInviteCode(supabase: SupabaseClient, rawCode: stri
         inviteCode,
         intendedRole: invite.intended_role as FoundingRole,
     };
-}
-
-async function checkPodcasterInviteRole(
-    supabase: SupabaseClient,
-    rawCode: string,
-    accountType: SignupAccountType,
-) {
-    try {
-        const { invite } = await fetchInviteByCode(supabase, rawCode);
-        if (!invite) return { ok: true as const };
-        const error = podcasterInviteRoleError(accountType, invite.intended_role);
-        return error ? { ok: false as const, error } : { ok: true as const };
-    }
-    catch (error) {
-        return { ok: false as const, error: getErrorMessage(error) };
-    }
 }
 
 async function persistRequestedSignupAccountType(options: {
@@ -328,12 +311,6 @@ export async function redeemFoundingInvite(options: {
         return { ok: false as const, error: parsedAccountType.error };
     }
     const accountType = parsedAccountType.accountType;
-
-    // Must run before the atomic RPC, which consumes the invite without knowing the account type.
-    const roleCheck = await checkPodcasterInviteRole(options.supabase, options.rawCode, accountType);
-    if (!roleCheck.ok) {
-        return { ok: false as const, error: roleCheck.error };
-    }
 
     const rpc = await options.supabase.rpc("redeem_founding_invite_atomic", {
         p_user_id: options.userId,

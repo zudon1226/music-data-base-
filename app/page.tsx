@@ -91,7 +91,14 @@ import { DesktopContentScrollRoot } from "../components/desktop-content-scroll-r
 import { MobileAppHorizontalNav } from "../components/mobile-app-horizontal-nav";
 import { MobileContentActionSheet } from "../components/mobile-content-action-sheet";
 import { SidekickShell } from "../components/sidekick/sidekick-shell";
-import { MdbPublicEntryHub, MdbPublicEntryNotify } from "../components/public-beta/mdb-public-entry";
+import { MdbPublicEntryHub } from "../components/public-beta/mdb-public-entry";
+import {
+    clearPublicLandingDestination,
+    consumePublicLandingDestination,
+    getPublicLandingFeature,
+    publicLandingLoginMessage,
+    storePublicLandingDestination,
+} from "../lib/public-landing";
 import { MobileViewToggle, MOBILE_VIEW_TOGGLE_VIEWS } from "../components/mobile-view-toggle";
 import { MobileDisplayModeProvider } from "../lib/mobile-display-mode";
 import { safeRandomUUID } from "../lib/safe-random-uuid";
@@ -241,18 +248,25 @@ import { getAuthSession } from "../lib/auth-session";
 import { CREATOR_UPLOAD_AGREEMENT_BLOCK_MESSAGE } from "../lib/creator-upload-agreement-ui";
 import { isUploadBlockedForEmail, UPLOAD_LOCK_MESSAGE } from "../lib/upload-lock";
 import type { FoundingAccessState } from "../lib/founding-access";
-import { isCreatorSelfSignupEnabled } from "../lib/creator-self-signup";
+import {
+    HOME_MIXTAPE_EMPTY_MESSAGE,
+    HOME_MIXTAPE_LISTENING_NOTE,
+    homeMixtapeCoverUrl,
+    isHomeMixtapeSectionEnabled,
+    loadHomeMixtapeShelf,
+    type HomeMixtapeClient,
+} from "../lib/home-mixtape-discovery";
+import type { MixtapePlaybackSong } from "../lib/mixtape-playback-client";
+import type { Mixtape } from "../lib/mixtape-types";
+import { HomeMixtapeDetail } from "../components/mixtapes/home-mixtape-detail";
 import {
     isPublicBetaPaidSubscriptionCheckoutLocked,
     PUBLIC_BETA_SUBSCRIPTION_LAUNCH_TITLE,
 } from "../lib/public-beta-subscription-checkout";
 import {
-    FOUNDING_INVITE_REQUIRED_MESSAGE,
     FOUNDING_ROLE_LOCKED_MESSAGE,
     LISTENER_LAUNCH_WAITLIST_MESSAGE,
-    PODCASTER_INVITE_REQUIRED_MESSAGE,
     foundingStatusRoleLabel,
-    isFoundingBetaLocked,
 } from "../lib/founding-onboarding";
 import { describeStorageUploadAuth } from "../lib/supabase-storage-upload";
 import { VIDEO_UPLOAD_INCOMPATIBLE_USER_MESSAGE as SHARED_VIDEO_UPLOAD_INCOMPATIBLE_USER_MESSAGE } from "../lib/video-upload-compatibility";
@@ -297,6 +311,7 @@ type Song = {
     video?: string;
     ownerId?: string;
     albumId?: string;
+    mixtapeId?: string;
 };
 type SongTableRow = {
     id: string;
@@ -716,7 +731,7 @@ type AlbumUploadForm = {
 type EditAlbumForm = AlbumUploadForm;
 type AuthMode = "login" | "signup";
 type AuthCredentialView = "standard" | "forgot" | "reset";
-type PublicEntryView = "hub" | "notify" | "auth";
+type PublicEntryView = "hub" | "auth";
 type RepeatMode = "off" | "one" | "all";
 type ActiveMediaType = "song" | "video" | "ringtone" | "podcast-audio" | "podcast-video" | null;
 type ActiveRingtonePreview = RingtonePreviewRequest;
@@ -4336,14 +4351,10 @@ function PageContent({
     const [authName, setAuthName] = useState("");
     const [authMessage, setAuthMessage] = useState("");
     const [authBusy, setAuthBusy] = useState(false);
-    const [authInviteCode, setAuthInviteCode] = useState("");
     const [authAccountType, setAuthAccountType] = useState<SignupAccountType>(DEFAULT_SIGNUP_ACCOUNT_TYPE);
     const [authAcceptTerms, setAuthAcceptTerms] = useState(false);
     const [authAcceptPrivacy, setAuthAcceptPrivacy] = useState(false);
     const [authAcceptCreatorUpload, setAuthAcceptCreatorUpload] = useState(false);
-    const [gateRedeemBusy, setGateRedeemBusy] = useState(false);
-    const [gateRedeemMessage, setGateRedeemMessage] = useState("");
-    const [gateRedeemMessageTone, setGateRedeemMessageTone] = useState<"success" | "error" | "">("");
     const [foundingAccess, setFoundingAccess] = useState<FoundingAccessState | null>(null);
     const [foundingAccessLoading, setFoundingAccessLoading] = useState(false);
     const [foundingAccessReady, setFoundingAccessReady] = useState(false);
@@ -6713,8 +6724,6 @@ function PageContent({
         if (!isAuthenticated || !authReady || !accountRolesReady || !accountUserId) return;
         void refreshTrustPreferencesFromServer();
     }, [isAuthenticated, authReady, accountRolesReady, accountUserId]);
-    const foundingBetaLocked = isFoundingBetaLocked();
-    const creatorSelfSignupEnabled = isCreatorSelfSignupEnabled();
     const reloadFoundingAccess = useCallback(async (userIdOverride = "", tokenOverride = "") => {
         const userId = userIdOverride || accountUserIdRef.current || "";
         const token = tokenOverride || authSessionRef.current?.access_token || "";
@@ -6914,9 +6923,7 @@ function PageContent({
                     ? "login-form-held-post-auth"
                     : publicEntryView === "hub"
                         ? "public-hub"
-                        : publicEntryView === "notify"
-                            ? "public-notify"
-                            : "login-form")
+                        : "login-form")
                 : (isAuthenticated && !classifiedLaunchOnly && !loginSurfacePaintReleased && !accountLoadFailed)
                     ? "opening-library-post-login"
                     : (!isPlatformOwner && isAuthenticated && foundingAccess && !foundingAccess.canAccessApp)
@@ -6924,11 +6931,6 @@ function PageContent({
                     : !desktopShellCanRender
                         ? "shell-gate"
                         : "app-shell";
-    useEffect(() => {
-        if (typeof window === "undefined") return;
-        const invite = new URLSearchParams(window.location.search).get("invite");
-        if (invite) setAuthInviteCode(invite.trim().toUpperCase());
-    }, []);
     useEffect(() => {
         if (typeof window === "undefined") {
             return;
@@ -7600,7 +7602,7 @@ function PageContent({
         userId: string,
         accessToken: string,
         refreshToken: string,
-        extra: { inviteCode?: string; displayName?: string } = {},
+        extra: { displayName?: string } = {},
     ) {
         if (!userId || !accessToken) {
             return null;
@@ -7618,7 +7620,6 @@ function PageContent({
                 sessionAccessToken: accessToken,
                 refreshToken,
                 sessionRefreshToken: refreshToken,
-                inviteCode: extra.inviteCode || "",
                 displayName: extra.displayName || "",
             }),
         });
@@ -9993,6 +9994,25 @@ function PageContent({
             badge: "New Album",
         })),
     ].sort((a, b) => b.score - a.score).slice(0, 14), [audioSongs, resolvedAlbums, videos]);
+    const homeMixtapesEnabled = isHomeMixtapeSectionEnabled();
+    const [homeMixtapeShelf, setHomeMixtapeShelf] = useState<{ loaded: boolean; mixtapes: Mixtape[]; error: string }>({ loaded: false, mixtapes: [], error: "" });
+    useEffect(() => {
+        if (!homeMixtapesEnabled || view !== "Home" || !accountUserId)
+            return;
+        let cancelled = false;
+        void loadHomeMixtapeShelf(supabase as unknown as HomeMixtapeClient).then((result) => {
+            if (!cancelled)
+                setHomeMixtapeShelf({ loaded: true, ...result });
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [homeMixtapesEnabled, view, accountUserId]);
+    const [openHomeMixtapeId, setOpenHomeMixtapeId] = useState("");
+    const openHomeMixtape = homeMixtapeShelf.mixtapes.find((mixtape) => mixtape.id === openHomeMixtapeId) || null;
+    const playHomeMixtapeSong = (song: MixtapePlaybackSong) => {
+        playSong(song);
+    };
     const trendingDiscoveryItems = useMemo<DiscoveryFeedItem[]>(() => [
         ...trendingSongs.slice(0, 5).map((song) => ({
             id: song.id,
@@ -11261,6 +11281,9 @@ function PageContent({
         showToast(`Payout marked ${status}.`, "success");
     }
     function savePlay(song: Song) {
+        // Mixtape tracks play from short-lived signed URLs that must never be persisted.
+        if (song.mixtapeId)
+            return;
         const playedSong = {
             ...song,
             plays: song.plays + 1,
@@ -17395,18 +17418,6 @@ function PageContent({
                 setAuthBusy(false);
                 return;
             }
-            if (authMode === "signup" && authInviteCode.trim() && !isPlatformOwnerEmail(email)) {
-                const validation = await fetch("/api/founding-invites/validate", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ inviteCode: authInviteCode, accountType: signupAccountType }),
-                });
-                const validationJson = await validation.json().catch(() => ({}));
-                if (!validation.ok || !validationJson.valid) {
-                    setAuthMessage(validationJson.error || FOUNDING_INVITE_REQUIRED_MESSAGE);
-                    return;
-                }
-            }
             let signupLegalAcceptances: ReturnType<typeof buildSignupLegalAcceptances> = null;
             if (authMode === "signup") {
                 signupLegalAcceptances = buildSignupLegalAcceptances(signupAccountType, {
@@ -17440,11 +17451,6 @@ function PageContent({
                         data: buildSignupUserMetadata({
                             displayName: signupDisplayName,
                             requestedAccountType: signupAccountType,
-                            pendingInviteCode: foundingBetaLocked
-                                && !isPlatformOwnerEmail(email)
-                                && authInviteCode.trim()
-                                ? authInviteCode.trim()
-                                : undefined,
                         }),
                     },
                 })
@@ -17480,12 +17486,13 @@ function PageContent({
                 return;
             }
             if (authMode === "signup" && !response.data.session) {
-                const selfServeCreator = creatorSelfSignupEnabled
-                    && (signupAccountType === "artist" || signupAccountType === "producer" || signupAccountType === "artist_producer");
+                const selfServeCreator = signupAccountType === "artist"
+                    || signupAccountType === "producer"
+                    || signupAccountType === "artist_producer";
                 setAuthMessage(selfServeCreator
                     ? "Account created. Confirm your email, then sign in to activate your creator dashboard."
-                    : foundingBetaLocked && authInviteCode.trim() && !isPlatformOwnerEmail(email)
-                        ? "Account created. Confirm your email, then sign in to finish invite redemption and account activation."
+                    : signupAccountType === "podcaster"
+                        ? "Account created. Confirm your email, then sign in. Podcast publishing opens after admin approval."
                         : "Account created. Check your email to confirm your sign up.");
                 return;
             }
@@ -17534,39 +17541,11 @@ function PageContent({
                     return;
                 }
             }
-            if (authMode === "signup" && foundingBetaLocked && !isPlatformOwnerEmail(email) && authInviteCode.trim()) {
-                const redeem = await fetch("/api/founding-invites/redeem", {
-                    method: "POST",
-                    headers: {
-                        Authorization: `Bearer ${activeSession.access_token}`,
-                        "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify({
-                        userId: activeSession.user.id,
-                        sessionUserId: activeSession.user.id,
-                        accessToken: activeSession.access_token,
-                        sessionAccessToken: activeSession.access_token,
-                        refreshToken: activeSession.refresh_token,
-                        sessionRefreshToken: activeSession.refresh_token,
-                        inviteCode: authInviteCode,
-                        displayName: signupDisplayName,
-                        accountType: signupAccountType,
-                    }),
-                });
-                const redeemJson = await redeem.json().catch(() => ({}));
-                if (!redeem.ok) {
-                    setAuthMessage(redeemJson.error || "Invite redemption failed.");
-                    return;
-                }
-            }
             await resumeSignupAccountActivationClient(
                 activeSession.user.id,
                 activeSession.access_token,
                 activeSession.refresh_token,
-                {
-                    inviteCode: authInviteCode.trim(),
-                    displayName: signupDisplayName,
-                },
+                { displayName: signupDisplayName },
             ).catch(() => undefined);
             const access = await reloadFoundingAccess(activeSession.user.id, activeSession.access_token);
             // Reload authoritative capabilities before choosing a destination.
@@ -17577,7 +17556,6 @@ function PageContent({
             setAuthEmail("");
             setAuthPassword("");
             setAuthName("");
-            setAuthInviteCode("");
             setAuthAccountType(DEFAULT_SIGNUP_ACCOUNT_TYPE);
             setAuthMessage(authMode === "signup"
                 ? (access?.canAccessApp
@@ -17617,94 +17595,6 @@ function PageContent({
         finally {
             authSubmitInFlightRef.current = false;
             setAuthBusy(false);
-        }
-    }
-    async function handleGateRedeemInvite() {
-        setGateRedeemMessage("");
-        setGateRedeemMessageTone("");
-        const session = authSessionRef.current;
-        const userId = session?.user?.id || accountUserIdRef.current || "";
-        const accessToken = session?.access_token || "";
-        const refreshToken = session?.refresh_token || "";
-        if (!userId || !accessToken) {
-            setGateRedeemMessageTone("error");
-            setGateRedeemMessage("Log in before redeeming an invite.");
-            return;
-        }
-        const inviteCode = authInviteCode.trim();
-        if (!inviteCode) {
-            setGateRedeemMessageTone("error");
-            setGateRedeemMessage(FOUNDING_INVITE_REQUIRED_MESSAGE);
-            return;
-        }
-        setGateRedeemBusy(true);
-        try {
-            const metadataAccountType = normalizeSignupAccountType(
-                (session?.user?.user_metadata as Record<string, unknown> | undefined)?.requestedAccountType,
-            ) || DEFAULT_SIGNUP_ACCOUNT_TYPE;
-            const validation = await fetch("/api/founding-invites/validate", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ inviteCode, accountType: metadataAccountType }),
-            });
-            const validationJson = await validation.json().catch(() => ({}));
-            if (!validation.ok || !validationJson.valid) {
-                setGateRedeemMessageTone("error");
-                setGateRedeemMessage(validationJson.error || FOUNDING_INVITE_REQUIRED_MESSAGE);
-                return;
-            }
-
-            const redeem = await fetch("/api/founding-invites/redeem", {
-                method: "POST",
-                headers: {
-                    Authorization: `Bearer ${accessToken}`,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    userId,
-                    sessionUserId: userId,
-                    accessToken,
-                    sessionAccessToken: accessToken,
-                    refreshToken,
-                    sessionRefreshToken: refreshToken,
-                    inviteCode,
-                    displayName: getAccountDisplayName(),
-                    accountType: metadataAccountType,
-                }),
-            });
-            const redeemJson = await redeem.json().catch(() => ({}));
-            if (!redeem.ok) {
-                setGateRedeemMessageTone("error");
-                setGateRedeemMessage(redeemJson.error || "Invite redemption failed.");
-                return;
-            }
-
-            await resumeSignupAccountActivationClient(
-                userId,
-                accessToken,
-                refreshToken,
-                { inviteCode, displayName: getAccountDisplayName() },
-            ).catch(() => undefined);
-            const access = await reloadFoundingAccess(userId, accessToken);
-            await reloadUserProfileFromSupabase(userId);
-            setAuthInviteCode("");
-            setGateRedeemMessageTone("success");
-            if (access?.canAccessApp) {
-                setGateRedeemMessage(t("auth.redeemInviteSuccessApproved"));
-                // Founding approval must not force Artist/Producer Dashboard for Listener profiles.
-                setShowUpload(false);
-                setToast(null);
-                setView("Home");
-                return;
-            }
-            setGateRedeemMessage(t("auth.redeemInviteSuccess"));
-        }
-        catch (error) {
-            setGateRedeemMessageTone("error");
-            setGateRedeemMessage(getAuthErrorMessage(error));
-        }
-        finally {
-            setGateRedeemBusy(false);
         }
     }
     async function logout() {
@@ -17829,6 +17719,23 @@ function PageContent({
         }
         applyDesktopView(nextView);
     }
+    const openPublicLandingDestination = useEffectEvent(() => {
+        const destination = consumePublicLandingDestination(window.sessionStorage);
+        if (!destination)
+            return;
+        handleNav(destination.view);
+        const anchor = destination.anchor;
+        if (anchor) {
+            window.setTimeout(() => {
+                document.getElementById(anchor)?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }, 400);
+        }
+    });
+    useEffect(() => {
+        if (loginRenderPhase !== "app-shell" || !desktopNavAccess.authorizationReady)
+            return;
+        openPublicLandingDestination();
+    }, [loginRenderPhase, desktopNavAccess.authorizationReady]);
     function openProfileFromHeader() {
         handleNav("Profile");
         if (typeof window !== "undefined" && window.matchMedia("(max-width: 820px)").matches) {
@@ -19453,10 +19360,37 @@ function PageContent({
 
           .auth-form button,
           .auth-switch {
-            min-height: 38px;
+            min-height: 44px;
             border: 0;
             border-radius: 8px;
             font-weight: 900;
+            cursor: pointer;
+            transition: filter 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+          }
+
+          .auth-form button:not(:disabled):hover,
+          .auth-switch:not(:disabled):hover {
+            filter: brightness(1.1);
+            box-shadow: 0 0 0 3px var(--mdb-green-glow);
+          }
+
+          .auth-form button:not(:disabled):active,
+          .auth-switch:not(:disabled):active {
+            filter: brightness(0.92);
+            transform: translateY(1px);
+          }
+
+          .auth-form button:focus-visible,
+          .auth-switch:focus-visible {
+            outline: 2px solid var(--mdb-gold);
+            outline-offset: 2px;
+          }
+
+          .auth-form button:disabled,
+          .auth-switch:disabled {
+            opacity: 0.6;
+            filter: grayscale(0.6);
+            cursor: not-allowed;
           }
 
           .auth-form button {
@@ -19487,8 +19421,15 @@ function PageContent({
     if (showingLoginSurface && !holdPostAuthOnNeutralSurface) {
         if (!shouldHoldLoginSurface && publicEntryView === "hub") {
             return (<div data-login-render-phase="public-hub" style={{ display: "contents" }}><MdbPublicEntryHub
-                onGetNotified={() => setPublicEntryView("notify")}
-                onJoinBeta={() => {
+                onListenerSignup={() => {
+                    clearPublicLandingDestination(window.sessionStorage);
+                    setPublicEntryView("auth");
+                    setAuthMode("signup");
+                    setAuthAccountType("listener");
+                    setAuthMessage("");
+                }}
+                onCreatorSignup={() => {
+                    clearPublicLandingDestination(window.sessionStorage);
                     setPublicEntryView("auth");
                     setAuthMode("signup");
                     setAuthAccountType("artist");
@@ -19499,10 +19440,16 @@ function PageContent({
                     setAuthMode("login");
                     setAuthMessage("");
                 }}
+                onFeature={(featureId) => {
+                    const feature = getPublicLandingFeature(featureId);
+                    if (!feature)
+                        return;
+                    storePublicLandingDestination(window.sessionStorage, feature.id);
+                    setPublicEntryView("auth");
+                    setAuthMode("login");
+                    setAuthMessage(publicLandingLoginMessage(feature));
+                }}
             /></div>);
-        }
-        if (!shouldHoldLoginSurface && publicEntryView === "notify") {
-            return (<div data-login-render-phase="public-notify" style={{ display: "contents" }}><MdbPublicEntryNotify onBack={() => setPublicEntryView("hub")} /></div>);
         }
         return (<main
         className="auth-page"
@@ -19522,11 +19469,12 @@ function PageContent({
             className="auth-switch"
             style={{ marginBottom: 10 }}
             onClick={() => {
+                clearPublicLandingDestination(window.sessionStorage);
                 setPublicEntryView("hub");
                 setAuthMessage("");
             }}
           >
-            Back to Coming Soon options
+            Back to home
           </button>
 
           <div className="auth-copy">
@@ -19537,11 +19485,9 @@ function PageContent({
                     : t("auth.loginTitle")}</h1>
             <p>{authCredentialView === "forgot"
                 ? t("auth.forgotPasswordSubtitle")
-                : foundingBetaLocked && authMode === "signup" && !creatorSelfSignupEnabled
-                    ? t("auth.foundingSignupSubtitle")
-                    : (creatorSelfSignupEnabled && authMode === "signup"
-                        ? "Choose Listener, Artist, or Producer. Artist and Producer accounts activate after email confirmation — no invite code required."
-                        : t("auth.signupSubtitle"))}</p>
+                : authMode === "signup"
+                    ? "Choose Listener, Artist, Producer, or Podcaster. No invite code required — confirm your email to activate your account."
+                    : t("auth.signupSubtitle")}</p>
           </div>
 
           <LanguageSelector compact className="auth-language-selector"/>
@@ -19566,16 +19512,6 @@ function PageContent({
             {authMode === "signup" && (<label>
                 <span>{t("auth.name")}</span>
                 <input name="name" value={authName} onChange={(event) => setAuthName(event.target.value)} placeholder={t("auth.namePlaceholder")}/>
-              </label>)}
-
-            {authMode === "signup" && foundingBetaLocked && !creatorSelfSignupEnabled && (<label>
-                <span>{t("auth.inviteCode")}</span>
-                <input name="inviteCode" value={authInviteCode} onChange={(event) => setAuthInviteCode(event.target.value.toUpperCase())} placeholder={t("auth.inviteCodePlaceholder")} autoComplete="off"/>
-              </label>)}
-
-            {authMode === "signup" && foundingBetaLocked && creatorSelfSignupEnabled && authAccountType === "podcaster" && (<label>
-                <span>{t("auth.inviteCode")}</span>
-                <input name="inviteCode" value={authInviteCode} onChange={(event) => setAuthInviteCode(event.target.value.toUpperCase())} placeholder={t("auth.inviteCodePlaceholder")} autoComplete="off"/>
               </label>)}
 
             {authMode === "signup" && (
@@ -19606,9 +19542,6 @@ function PageContent({
                     );
                   })}
                 </div>
-                {foundingBetaLocked && authAccountType === "podcaster" && (
-                  <p className="auth-account-type-help" data-podcaster-invite-hint="true">{PODCASTER_INVITE_REQUIRED_MESSAGE}</p>
-                )}
               </fieldset>
             )}
 
@@ -19894,6 +19827,11 @@ function PageContent({
             box-shadow: inset 0 0 0 1px var(--mdb-border-green);
           }
 
+          .auth-account-type-option:focus-within {
+            outline: 2px solid var(--mdb-gold);
+            outline-offset: 2px;
+          }
+
           .auth-account-type-option input {
             width: 16px;
             height: 16px;
@@ -19920,10 +19858,37 @@ function PageContent({
 
           .auth-form button,
           .auth-switch {
-            min-height: 38px;
+            min-height: 44px;
             border: 0;
             border-radius: 8px;
             font-weight: 900;
+            cursor: pointer;
+            transition: filter 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+          }
+
+          .auth-form button:not(:disabled):hover,
+          .auth-switch:not(:disabled):hover {
+            filter: brightness(1.1);
+            box-shadow: 0 0 0 3px var(--mdb-green-glow);
+          }
+
+          .auth-form button:not(:disabled):active,
+          .auth-switch:not(:disabled):active {
+            filter: brightness(0.92);
+            transform: translateY(1px);
+          }
+
+          .auth-form button:focus-visible,
+          .auth-switch:focus-visible {
+            outline: 2px solid var(--mdb-gold);
+            outline-offset: 2px;
+          }
+
+          .auth-form button:disabled,
+          .auth-switch:disabled {
+            opacity: 0.6;
+            filter: grayscale(0.6);
+            cursor: not-allowed;
           }
 
           .auth-form button {
@@ -20073,12 +20038,6 @@ function PageContent({
                 : (denial === "email_unverified"
                     ? "Confirm your email address, then sign in again to access Music Data Base."
                     : undefined)}
-            inviteCode={authInviteCode}
-            onInviteCodeChange={setAuthInviteCode}
-            onRedeemInvite={() => void handleGateRedeemInvite()}
-            redeemBusy={gateRedeemBusy}
-            redeemMessage={gateRedeemMessage}
-            redeemMessageTone={gateRedeemMessageTone}
             onLogout={() => void logout()}
         /></div>);
         }
@@ -21065,6 +21024,35 @@ function PageContent({
                 </section>
               </section>)}
 
+            {homeMixtapesEnabled && (<section className="artist-section discovery-section" id="home-mixtapes" data-home-mixtapes="true">
+                <div className="artist-section-title">
+                  <div>
+                    <span className="section-kicker">Mixtapes</span>
+                    <h3>Mixtapes from MDB creators</h3>
+                  </div>
+                  <span>{homeMixtapeShelf.mixtapes.length} {homeMixtapeShelf.mixtapes.length === 1 ? "mixtape" : "mixtapes"}</span>
+                </div>
+                {!homeMixtapeShelf.loaded ? (<p className="empty-state" data-home-mixtapes-loading="true">Loading mixtapes…</p>) : homeMixtapeShelf.mixtapes.length > 0 ? (<>
+                    <ul className="home-mixtape-shelf" aria-label="Mixtape Discovery">
+                      {homeMixtapeShelf.mixtapes.map((mixtape) => {
+                        const cover = homeMixtapeCoverUrl(mixtape);
+                        const open = openHomeMixtapeId === mixtape.id;
+                        return (<li key={mixtape.id} className="home-mixtape-card" data-home-mixtape-id={mixtape.id}>
+                          <button type="button" className="home-mixtape-open" aria-expanded={open} aria-controls="home-mixtape-detail" onClick={() => setOpenHomeMixtapeId(open ? "" : mixtape.id)}>
+                            <img src={cover || BRAND_LOGO} alt="" loading="lazy"/>
+                            <span>
+                              <strong>{mixtape.title}</strong>
+                              <small>{[mixtape.categoryLabel, mixtape.genre].filter(Boolean).join(" · ") || "Mixtape"}</small>
+                              <small>{mixtape.trackCount || 0} {mixtape.trackCount === 1 ? "track" : "tracks"}{mixtape.explicitContent ? " · Explicit" : ""}</small>
+                            </span>
+                          </button>
+                        </li>);
+                      })}
+                    </ul>
+                    {openHomeMixtape ? (<HomeMixtapeDetail key={openHomeMixtape.id} panelId="home-mixtape-detail" mixtape={openHomeMixtape} userId={accountUserId} fetcher={desktopActionFetch} fallbackCover={BRAND_LOGO} activeSongId={activeMediaType === "song" ? currentSong?.id : undefined} onPlay={playHomeMixtapeSong} onClose={() => setOpenHomeMixtapeId("")}/>) : (<p className="home-mixtape-note">{HOME_MIXTAPE_LISTENING_NOTE}</p>)}
+                  </>) : (<p className="empty-state" data-home-mixtapes-empty="true">{homeMixtapeShelf.error || HOME_MIXTAPE_EMPTY_MESSAGE}</p>)}
+              </section>)}
+
             {suggestedCreatorItems.length > 0 && (<section className="artist-section discovery-section">
                 <div className="artist-section-title">
                   <div>
@@ -22000,7 +21988,7 @@ function PageContent({
             {foundingAccess?.isBetaAccessCreator ? (
                 <div className="profile-save">
                     <h3>{foundingAccess.betaAccessLabel || foundingAccess.badgeLabel || "Beta Access"}</h3>
-                    <p>Creator beta access is active. Founding Member designation is separate and requires an invite or admin recognition.</p>
+                    <p>Creator beta access is active. Founding Member designation is separate and is granted only by admin recognition.</p>
                 </div>
             ) : null}
 
@@ -38971,6 +38959,34 @@ function PageContent({
               min-height: 0 !important;
               height: auto !important;
               padding: 8px !important;
+            }
+
+            .storefront-customization-panel,
+            .storefront-customization-panel .storefront-preview-card {
+              min-width: 0 !important;
+              max-width: 100% !important;
+              overflow: hidden !important;
+            }
+
+            .storefront-customization-panel .storefront-readiness-grid {
+              grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+              gap: 8px !important;
+            }
+
+            .storefront-customization-panel .storefront-actions {
+              display: grid !important;
+              grid-template-columns: 1fr 1fr !important;
+              gap: 8px !important;
+              width: 100% !important;
+            }
+
+            .storefront-customization-panel .storefront-actions button {
+              width: 100% !important;
+              min-width: 0 !important;
+              min-height: 44px !important;
+              height: auto !important;
+              white-space: normal !important;
+              line-height: 1.15 !important;
             }
 
             .producer-dashboard .monetization-list {

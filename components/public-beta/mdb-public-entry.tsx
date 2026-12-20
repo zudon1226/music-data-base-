@@ -1,174 +1,268 @@
 "use client";
 
-import { useCallback, useState, type FormEvent } from "react";
-import { PolicyLinksFooter } from "../legal/policy-links-footer";
+import { useCallback, useEffect, useId, useState, type ComponentType } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import {
+    BellRing,
+    Clapperboard,
+    Disc3,
+    Download,
+    Headphones,
+    Heart,
+    History,
+    ListMusic,
+    ListOrdered,
+    LogIn,
+    Menu,
+    Mic,
+    Music,
+    Play,
+    Podcast,
+    Scissors,
+    Store,
+    Upload,
+    Video,
+    WandSparkles,
+    X,
+    type LucideProps,
+} from "lucide-react";
+import {
+    PUBLIC_LANDING_ACTIVITIES,
+    PUBLIC_LANDING_FEATURES,
+    PUBLIC_LANDING_LEGAL_LINKS,
+    PUBLIC_LANDING_SLOGAN,
+    PUBLIC_LANDING_TAGLINE,
+    type PublicLandingFeatureId,
+} from "@/lib/public-landing";
 import "./mdb-public-entry.css";
 
 const BRAND_LOGO = "/music-data-base-logo.png";
-const BRAND_TAGLINE = "STREAM • DISCOVER • CREATE";
-const LOCAL_NOTIFY_KEY = "mdb_listener_launch_notify_v1";
 
-type MdbPublicEntryHubProps = {
-    onGetNotified: () => void;
-    onJoinBeta: () => void;
-    onLogin: () => void;
+const FEATURE_ICONS: Record<PublicLandingFeatureId, ComponentType<LucideProps>> = {
+    "music-streaming": Music,
+    "video-library": Clapperboard,
+    podcasts: Podcast,
+    "ringtone-marketplace": Store,
+    "ringtone-creator": Scissors,
+    downloads: Download,
+    playlists: ListMusic,
+    "recently-played": History,
+    favorites: Heart,
+    mixtapes: Disc3,
+    queue: ListOrdered,
 };
 
-export function MdbPublicEntryHub({ onGetNotified, onJoinBeta, onLogin }: MdbPublicEntryHubProps) {
+const ACTIVITY_ICONS: Record<(typeof PUBLIC_LANDING_ACTIVITIES)[number], ComponentType<LucideProps>> = {
+    "Stream Music": Headphones,
+    "Watch Videos": Video,
+    "Listen to Podcasts": Mic,
+    "Get Ringtones": BellRing,
+    "Create Ringtones": WandSparkles,
+    "Upload Content": Upload,
+    "Build Playlists": ListMusic,
+};
+
+const WAVEFORM_BARS = [18, 34, 52, 28, 64, 40, 76, 48, 30, 58, 82, 44, 66, 36, 54, 24, 70, 42, 60, 32, 50, 20];
+
+const SECTION_LINKS = [
+    { id: "mdb-landing-join", label: "Join MDB" },
+    { id: "mdb-landing-features", label: "Features" },
+    { id: "mdb-landing-activities", label: "What You Can Do" },
+    { id: "mdb-landing-legal", label: "Policies" },
+] as const;
+
+type MdbPublicEntryHubProps = {
+    onListenerSignup: () => void;
+    onCreatorSignup: () => void;
+    onLogin: () => void;
+    onFeature: (featureId: PublicLandingFeatureId) => void;
+};
+
+function scrollToSection(id: string) {
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+export function MdbPublicEntryHub({ onListenerSignup, onCreatorSignup, onLogin, onFeature }: MdbPublicEntryHubProps) {
+    const [menuOpen, setMenuOpen] = useState(false);
+    const menuId = useId();
+
+    useEffect(() => {
+        if (!menuOpen) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setMenuOpen(false);
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [menuOpen]);
+
+    const goToSection = useCallback((id: string) => {
+        setMenuOpen(false);
+        scrollToSection(id);
+    }, []);
+
+    const login = useCallback(() => {
+        setMenuOpen(false);
+        onLogin();
+    }, [onLogin]);
+
     return (
-        <main className="mdb-public-entry-page">
-            <section className="mdb-public-entry-panel">
-                <div className="mdb-public-entry-mark">
-                    <img src={BRAND_LOGO} alt="Music Data Base" />
-                    <span>{BRAND_TAGLINE}</span>
-                </div>
-                <h1 className="mdb-public-entry-title">MDB</h1>
-                <p className="mdb-public-entry-coming-soon">COMING SOON</p>
+        <main className="mdb-landing" data-public-landing="true">
+            <header className="mdb-landing-header">
+                <div className="mdb-landing-header-inner">
+                    <button
+                        type="button"
+                        className="mdb-landing-menu-toggle"
+                        aria-label={menuOpen ? "Close menu" : "Open menu"}
+                        aria-expanded={menuOpen}
+                        aria-controls={menuId}
+                        onClick={() => setMenuOpen((open) => !open)}
+                    >
+                        {menuOpen ? <X size={22} aria-hidden /> : <Menu size={22} aria-hidden />}
+                    </button>
 
-                <div className="mdb-public-entry-grid">
-                    <article className="mdb-public-entry-card">
-                        <h2>LISTENERS</h2>
-                        <p>Discover music, videos, podcasts and ringtones.</p>
-                        <button type="button" className="mdb-public-entry-action" onClick={onGetNotified}>
-                            GET NOTIFIED
-                        </button>
-                    </article>
+                    <div className="mdb-landing-brand">
+                        <Image src={BRAND_LOGO} alt="Music Data Base logo" width={44} height={44} sizes="44px" priority />
+                        <span className="mdb-landing-brand-text">
+                            <strong>MUSIC DATA BASE</strong>
+                            <small>{PUBLIC_LANDING_TAGLINE}</small>
+                        </span>
+                    </div>
 
-                    <article className="mdb-public-entry-card">
-                        <h2>ARTISTS, PRODUCERS &amp; PODCASTERS</h2>
-                        <p>Upload your content and help shape MDB during beta.</p>
-                        <button type="button" className="mdb-public-entry-action" onClick={onJoinBeta}>
-                            JOIN THE BETA
-                        </button>
-                    </article>
-                </div>
+                    <nav className="mdb-landing-desktop-nav" aria-label="Homepage sections">
+                        {SECTION_LINKS.map((link) => (
+                            <button key={link.id} type="button" onClick={() => goToSection(link.id)}>
+                                {link.label}
+                            </button>
+                        ))}
+                    </nav>
 
-                <div className="mdb-public-entry-login-link">
-                    <button type="button" onClick={onLogin}>
-                        Already have an account? Log in
+                    <button type="button" className="mdb-landing-btn mdb-landing-btn--gold mdb-landing-header-login" onClick={login}>
+                        <LogIn size={16} aria-hidden /> Log In
                     </button>
                 </div>
 
-                <PolicyLinksFooter className="auth-legal-links" />
-            </section>
-        </main>
-    );
-}
-
-type MdbPublicEntryNotifyProps = {
-    onBack: () => void;
-};
-
-export function MdbPublicEntryNotify({ onBack }: MdbPublicEntryNotifyProps) {
-    const [email, setEmail] = useState("");
-    const [busy, setBusy] = useState(false);
-    const [message, setMessage] = useState("");
-    const [tone, setTone] = useState<"success" | "error" | "">("");
-
-    const submit = useCallback(async (event: FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
-        if (busy) return;
-
-        const trimmed = email.trim().toLowerCase();
-        if (!trimmed) {
-            setTone("error");
-            setMessage("Email is required.");
-            return;
-        }
-
-        if (typeof window !== "undefined") {
-            const prior = window.localStorage.getItem(LOCAL_NOTIFY_KEY);
-            if (prior && prior === trimmed) {
-                setTone("success");
-                setMessage("This email is already registered for launch updates on this device.");
-                return;
-            }
-        }
-
-        setBusy(true);
-        setMessage("");
-        setTone("");
-        try {
-            const response = await fetch("/api/launch/listener-notify", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ email: trimmed, website: "" }),
-            });
-            const payload = (await response.json().catch(() => ({}))) as {
-                ok?: boolean;
-                message?: string;
-                error?: string;
-                duplicate?: boolean;
-            };
-            if (!response.ok || payload.ok === false) {
-                throw new Error(payload.error || "Could not save your notification request.");
-            }
-            if (typeof window !== "undefined") {
-                window.localStorage.setItem(LOCAL_NOTIFY_KEY, trimmed);
-            }
-            setTone("success");
-            setMessage(payload.message || "Thanks! We will notify you when Music Data Base launches.");
-            if (!payload.duplicate) {
-                setEmail("");
-            }
-        }
-        catch (submitError) {
-            setTone("error");
-            setMessage(submitError instanceof Error ? submitError.message : "Could not save your notification request.");
-        }
-        finally {
-            setBusy(false);
-        }
-    }, [busy, email]);
-
-    return (
-        <main className="mdb-public-entry-page">
-            <section className="mdb-public-entry-panel">
-                <div className="mdb-public-entry-mark">
-                    <img src={BRAND_LOGO} alt="Music Data Base" />
-                    <span>{BRAND_TAGLINE}</span>
-                </div>
-                <h1 className="mdb-public-entry-title">MDB</h1>
-                <p className="mdb-public-entry-coming-soon">COMING SOON</p>
-
-                <article className="mdb-public-entry-card">
-                    <h2>LISTENERS</h2>
-                    <p>Get an email when Music Data Base launches. This is not a paid signup.</p>
-                    <form className="mdb-public-entry-form" onSubmit={submit}>
-                        <label htmlFor="mdb-listener-notify-email">
-                            Email
-                            <input
-                                id="mdb-listener-notify-email"
-                                name="email"
-                                type="email"
-                                autoComplete="email"
-                                value={email}
-                                disabled={busy}
-                                onChange={(event) => setEmail(event.target.value)}
-                                placeholder="you@example.com"
-                            />
-                        </label>
-                        <label className="mdb-public-entry-honeypot" aria-hidden="true">
-                            Website
-                            <input name="website" type="text" tabIndex={-1} autoComplete="off" />
-                        </label>
-                        {message ? (
-                            <p className={`mdb-public-entry-message${tone ? ` is-${tone}` : ""}`} role="status">
-                                {message}
-                            </p>
-                        ) : null}
-                        <button type="submit" className="mdb-public-entry-action" disabled={busy || !email.trim()}>
-                            {busy ? "Saving…" : "GET NOTIFIED"}
+                <nav
+                    id={menuId}
+                    className={`mdb-landing-menu${menuOpen ? " is-open" : ""}`}
+                    aria-label="Homepage menu"
+                    hidden={!menuOpen}
+                >
+                    {SECTION_LINKS.map((link) => (
+                        <button key={link.id} type="button" onClick={() => goToSection(link.id)}>
+                            {link.label}
                         </button>
-                    </form>
-                </article>
+                    ))}
+                    <button type="button" onClick={login}>Log In</button>
+                </nav>
+            </header>
 
-                <button type="button" className="mdb-public-entry-back" onClick={onBack}>
-                    Back to audience options
-                </button>
-
-                <PolicyLinksFooter className="auth-legal-links" />
+            <section className="mdb-landing-hero" aria-labelledby="mdb-landing-hero-title">
+                <div className="mdb-landing-hero-glow" aria-hidden />
+                <div className="mdb-landing-hero-art">
+                    <Image
+                        src={BRAND_LOGO}
+                        alt="Music Data Base gold headphones emblem"
+                        width={1254}
+                        height={1254}
+                        sizes="(max-width: 640px) 168px, 280px"
+                        priority
+                    />
+                </div>
+                <h1 id="mdb-landing-hero-title" className="mdb-landing-hero-title">MDB</h1>
+                <div className="mdb-landing-hero-player">
+                    <svg className="mdb-landing-waveform" viewBox="0 0 220 90" preserveAspectRatio="none" aria-hidden focusable="false">
+                        {WAVEFORM_BARS.map((height, index) => (
+                            <rect key={index} x={index * 10 + 2} y={(90 - height) / 2} width="6" height={height} rx="3" />
+                        ))}
+                    </svg>
+                    <button
+                        type="button"
+                        className="mdb-landing-play"
+                        aria-label="Start listening on MDB"
+                        onClick={() => onFeature("music-streaming")}
+                    >
+                        <Play size={30} aria-hidden />
+                    </button>
+                </div>
+                <p className="mdb-landing-slogan">{PUBLIC_LANDING_SLOGAN}</p>
             </section>
+
+            <section id="mdb-landing-join" className="mdb-landing-join" aria-label="Create an account or log in">
+                <article className="mdb-landing-panel">
+                    <h2>LISTENERS</h2>
+                    <p>Discover music, videos, podcasts and ringtones.</p>
+                    <button type="button" className="mdb-landing-btn mdb-landing-btn--gold" onClick={onListenerSignup}>
+                        SIGN UP
+                    </button>
+                </article>
+                <article className="mdb-landing-panel">
+                    <h2>ARTISTS, PRODUCERS &amp; PODCASTERS</h2>
+                    <p>Upload your content and help shape MDB during beta.</p>
+                    <button type="button" className="mdb-landing-btn mdb-landing-btn--gold" onClick={onCreatorSignup}>
+                        JOIN THE BETA
+                    </button>
+                </article>
+                <p className="mdb-landing-login-line">
+                    Already have an account?{" "}
+                    <button type="button" className="mdb-landing-inline-login" onClick={login}>
+                        Log In
+                    </button>
+                </p>
+            </section>
+
+            <section id="mdb-landing-features" className="mdb-landing-section" aria-labelledby="mdb-landing-features-title">
+                <h2 id="mdb-landing-features-title" className="mdb-landing-section-title">Everything on MDB</h2>
+                <ul className="mdb-landing-feature-grid">
+                    {PUBLIC_LANDING_FEATURES.map((feature) => {
+                        const Icon = FEATURE_ICONS[feature.id];
+                        return (
+                            <li key={feature.id}>
+                                <button
+                                    type="button"
+                                    className="mdb-landing-feature"
+                                    data-landing-feature={feature.id}
+                                    onClick={() => onFeature(feature.id)}
+                                >
+                                    <span className="mdb-landing-icon" aria-hidden><Icon size={24} /></span>
+                                    <strong>{feature.title}</strong>
+                                    <small>{feature.description}</small>
+                                </button>
+                            </li>
+                        );
+                    })}
+                </ul>
+            </section>
+
+            <section id="mdb-landing-activities" className="mdb-landing-section" aria-labelledby="mdb-landing-activities-title">
+                <h2 id="mdb-landing-activities-title" className="mdb-landing-section-title">What You Can Do on MDB</h2>
+                <ul className="mdb-landing-activity-list">
+                    {PUBLIC_LANDING_ACTIVITIES.map((activity) => {
+                        const Icon = ACTIVITY_ICONS[activity];
+                        return (
+                            <li key={activity}>
+                                <span className="mdb-landing-icon" aria-hidden><Icon size={20} /></span>
+                                {activity}
+                            </li>
+                        );
+                    })}
+                </ul>
+            </section>
+
+            <footer id="mdb-landing-legal" className="mdb-landing-footer">
+                <div className="mdb-landing-footer-brand">
+                    <Image src={BRAND_LOGO} alt="" width={36} height={36} sizes="36px" />
+                    <span>MUSIC DATA BASE</span>
+                </div>
+                <nav className="mdb-landing-legal" aria-label="Legal policies">
+                    {PUBLIC_LANDING_LEGAL_LINKS.map((link) => (
+                        <Link key={link.href} href={link.href}>
+                            {link.label}
+                        </Link>
+                    ))}
+                </nav>
+                <small>© {new Date().getFullYear()} Music Data Base. Paid subscriptions and purchases are not available during the public beta.</small>
+            </footer>
         </main>
     );
 }

@@ -3,7 +3,7 @@ import {
     loadResolvedAccountCapabilities,
     type ResolvedAccountCapabilities,
 } from "@/lib/resolved-account-role";
-import { isPlatformOwnerEmail } from "@/lib/server-supabase";
+import { isConfirmedPlatformOwnerUser } from "@/lib/server-supabase";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export function normalizeProducerAccountType(value: unknown) {
@@ -45,7 +45,7 @@ export async function authorizeSaveAccountRoleChange(
 ): Promise<SaveAccountRoleAuthorization> {
     const ownerLookup = await supabase.auth.admin.getUserById(userId).catch(() => null);
     const ownerEmail = ownerLookup?.data?.user?.email || "";
-    const isPlatformOwner = isPlatformOwnerEmail(ownerEmail);
+    const isPlatformOwner = isConfirmedPlatformOwnerUser(ownerLookup?.data?.user);
 
     if (!isPlatformOwner) {
         const foundingMember = await supabase
@@ -62,7 +62,7 @@ export async function authorizeSaveAccountRoleChange(
         }
     }
 
-    const currentCapabilities = await resolveCapabilities(userId, ownerEmail);
+    const currentCapabilities = await resolveCapabilities(userId, isPlatformOwner ? ownerEmail : "");
     const requestedAccountType = isPlatformOwner ? "admin" : normalizeProducerAccountType(accountTypeRaw);
     const selfService = canSelfServiceChangeAccountType({
         currentPrimaryRole: currentCapabilities.primaryRole,
