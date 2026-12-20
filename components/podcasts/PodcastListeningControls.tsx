@@ -40,6 +40,7 @@ export function PodcastListeningControls({
 }: PodcastListeningControlsProps) {
     const menuId = useId();
     const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+    const [prevCollapsed, setPrevCollapsed] = useState(collapsed);
     const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
     const speedRef = useRef<HTMLButtonElement | null>(null);
     const sleepRef = useRef<HTMLButtonElement | null>(null);
@@ -47,6 +48,13 @@ export function PodcastListeningControls({
     const menuRef = useRef<HTMLDivElement | null>(null);
 
     const closeMenu = () => setOpenMenu(null);
+
+    if (collapsed !== prevCollapsed) {
+        setPrevCollapsed(collapsed);
+        if (collapsed) {
+            setOpenMenu(null);
+        }
+    }
 
     useEffect(() => {
         if (!openMenu) return;
@@ -88,10 +96,6 @@ export function PodcastListeningControls({
             window.removeEventListener("keydown", onKey);
         };
     }, [openMenu]);
-
-    useEffect(() => {
-        if (collapsed) closeMenu();
-    }, [collapsed]);
 
     const sleepActive = sleepMode !== "off";
     const menu = openMenu && typeof document !== "undefined"

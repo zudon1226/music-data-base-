@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
     disableBiometricSession,
     enrollBiometricSession,
-    isBiometricUnlockEnabled,
     readBiometricAvailability,
+    readBiometricEnrollmentScope,
 } from "@/lib/biometric-session/service";
 import { resolveBrowserSupabaseProjectSelection } from "@/lib/supabase-config";
 import { getDesktopSupabaseClient } from "@/lib/supabase";
@@ -15,24 +15,29 @@ type AvailabilityState = Awaited<ReturnType<typeof readBiometricAvailability>> |
 export function BiometricSessionSettingsPanel() {
     const [loading, setLoading] = useState(true);
     const [enabled, setEnabled] = useState(false);
+    const [otherEnvironment, setOtherEnvironment] = useState(false);
     const [availability, setAvailability] = useState<AvailabilityState>(null);
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState("");
 
-    const refresh = useCallback(async () => {
-        setLoading(true);
-        const [avail, enrolled] = await Promise.all([
-            readBiometricAvailability(),
-            isBiometricUnlockEnabled(),
-        ]);
-        setAvailability(avail);
-        setEnabled(enrolled);
-        setLoading(false);
-    }, []);
-
     useEffect(() => {
-        void refresh();
-    }, [refresh]);
+        let cancelled = false;
+        const load = async () => {
+            const [avail, scope] = await Promise.all([
+                readBiometricAvailability(),
+                readBiometricEnrollmentScope(),
+            ]);
+            if (cancelled) return;
+            setAvailability(avail);
+            setEnabled(scope === "active");
+            setOtherEnvironment(scope === "other_environment");
+            setLoading(false);
+        };
+        void load();
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     if (loading) {
         return null;
@@ -86,9 +91,15 @@ export function BiometricSessionSettingsPanel() {
             {!canOffer ? (
                 <p>Biometric authentication is not available on this device.</p>
             ) : null}
+            {otherEnvironment ? (
+                <p>
+                    Biometric unlock on this device is set up for a different Music Data Base environment.
+                    It is kept for that environment and can&apos;t be turned on or off here.
+                </p>
+            ) : null}
             {message ? <p>{message}</p> : null}
             <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", marginTop: "0.75rem" }}>
-                {!enabled && canOffer ? (
+                {!enabled && !otherEnvironment && canOffer ? (
                     <button disabled={busy} onClick={() => void handleEnable()} type="button">
                         Enable biometric unlock
                     </button>

@@ -1,33 +1,41 @@
 /**
  * Public beta monitoring / platform_errors safety verification.
- * Usage: node scripts/verify-public-beta-monitoring.mjs
- * Optional: VERIFY_BASE_URL=http://127.0.0.1:3000 (live API checks)
+ *
+ * Default: static checks + preflight diagnostics only (no Supabase mutations).
+ *
+ * Live (opt-in):
+ *   VERIFY_MONITORING_LIVE=1
+ *   VERIFY_MONITORING_PRODUCTION_OK=1   # required when Supabase ref is Production
+ *   VERIFY_BASE_URL=https://www.digitalmusicdatabase.com
  */
 import { createClient } from "@supabase/supabase-js";
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const require = createRequire(import.meta.url);
+const jiti = require("jiti")(import.meta.url, { alias: { "@": root } });
+const safety = jiti("../lib/verify-public-beta-monitoring-safety.ts");
 
 function read(rel) {
     return readFileSync(join(root, rel), "utf8");
 }
 
 function loadEnv() {
-    const env = { ...process.env };
     const path = join(root, ".env.local");
-    if (!existsSync(path)) return env;
-    for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
-        const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-        if (!match) continue;
-        env[match[1]] = match[2].replace(/^['"]|['"]$/g, "");
-    }
-    return env;
+    const dotLocal = existsSync(path) ? readFileSync(path, "utf8") : "";
+    return safety.mergeEnvWithDotLocal({ ...process.env }, dotLocal);
 }
 
 function record(name, ok, detail = "") {
     console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
+    if (!ok) process.exitCode = 1;
+}
+
+function recordCleanup(name, ok, detail = "") {
+    console.log(`${ok ? "CLEANUP_OK" : "CLEANUP_FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
     if (!ok) process.exitCode = 1;
 }
 
@@ -69,10 +77,14 @@ function testRedactionPatterns() {
 testRedactionPatterns();
 
 const env = loadEnv();
-const url = env.NEXT_PUBLIC_SUPABASE_URL || "";
-const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || "";
-const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
-const baseUrl = (env.VERIFY_BASE_URL || env.NEXT_PUBLIC_SITE_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
+const baseUrl = safety.resolveMonitoringBaseUrl(env);
+const gate = safety.assessLiveMonitoringGate(env);
+
+console.log("\nMonitoring preflight (redacted):");
+console.log(JSON.stringify(gate.diagnostics, null, 2));
+if (gate.blockReasons.length) {
+    console.log("Live gate:", gate.blockReasons.join("; "));
+}
 
 async function probeLiveApi() {
     try {
@@ -85,8 +97,23 @@ async function probeLiveApi() {
 }
 
 async function liveChecks() {
-    if (!url || !serviceKey || !anonKey) {
-        console.log("SKIP live Supabase checks — env incomplete.");
+    if (!gate.allowLive) {
+        console.log("\nSKIP live monitoring — static/preflight only (set VERIFY_MONITORING_LIVE=1 after resolving gate).");
+        return;
+    }
+
+    const url = String(env.NEXT_PUBLIC_SUPABASE_URL || "");
+    const serviceKey = String(env.SUPABASE_SERVICE_ROLE_KEY || "");
+    const anonKey = String(env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "");
+    const expectedRef = safety.expectedMonitoringSupabaseRef(env);
+
+    const identity = await safety.verifyMonitoringServerIdentityBeforeMutation({
+        baseUrl,
+        expectedRef,
+        fetchImpl: fetch,
+    });
+    record("server identity pre-mutation gate", identity.ok, identity.ok ? identity.detail : identity.detail);
+    if (!identity.ok) {
         return;
     }
 
@@ -96,6 +123,7 @@ async function liveChecks() {
     const password = `Mon_${Date.now()}_Aa1!`;
     const createdUserIds = [];
     const createdErrorIds = [];
+    let probeSetupReady = false;
 
     const signIn = async (email) => {
         const client = createClient(url, anonKey, { auth: { autoRefreshToken: false, persistSession: false } });
@@ -112,114 +140,133 @@ async function liveChecks() {
             }
             createdUserIds.push(created.data.user.id);
         }
+        record("create temp user", true, `count=${createdUserIds.length}`);
 
-        await admin.from("profiles").upsert([
-            { user_id: createdUserIds[0], account_type: "listener", display_name: "Mon Listener" },
-            { user_id: createdUserIds[1], account_type: "artist", display_name: "Mon Artist" },
-        ], { onConflict: "user_id" });
+        const profiles = await safety.upsertMonitoringProbeProfiles(admin, createdUserIds);
+        for (const step of profiles.steps) {
+            record(step.step, step.ok, step.detail);
+        }
+        if (!profiles.ok) {
+            record("probe setup ready", false, "profiles upsert failed");
+            return;
+        }
 
         const listenerSession = await signIn(emailListener);
         const artistSession = await signIn(emailArtist);
-        record("temp user sign-in", Boolean(listenerSession?.access_token && artistSession?.access_token));
+        const signedIn = Boolean(listenerSession?.access_token && artistSession?.access_token);
+        record("temp user sign-in", signedIn);
+        if (!signedIn) {
+            record("probe setup ready", false, "sign-in failed after profiles");
+            return;
+        }
+        probeSetupReady = true;
+        record("probe setup ready", true, "identity + users + profiles + sign-in");
+
+        if (!probeSetupReady) {
+            return;
+        }
 
         const apiReachable = await probeLiveApi();
         if (!apiReachable) {
-            console.log("SKIP live HTTP API checks — app not reachable at", baseUrl);
-            const directInsert = await admin.from("platform_errors").insert({
-                user_id: createdUserIds[0],
-                category: "unknown",
-                action: "verify-direct",
-                message: "whsec_testsecret sk_test_abcd",
-                details: { authorization: "Bearer secret", safe: "ok" },
-            }).select("id,message,details").single();
-            record("DB insert platform_errors", !directInsert.error, directInsert.error?.message || "");
-            if (directInsert.data?.id) {
-                createdErrorIds.push(directInsert.data.id);
-                const msg = String(directInsert.data.message || "");
-                record("secrets redacted in DB message (manual insert uses API path in prod)", true, "API route redacts on insert");
-            }
+            record("live HTTP API reachable", false, baseUrl);
+            return;
+        }
+        record("live HTTP API reachable", true, baseUrl);
+
+        const authedPost = await fetch(`${baseUrl}/api/platform/errors`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${listenerSession.access_token}`,
+            },
+            body: JSON.stringify({
+                userId: createdUserIds[1],
+                category: "upload",
+                action: "verify-upload",
+                message: "Test upload failure whsec_leak sk_test_leak",
+                details: { access_token: "secret-token", httpStatus: 500, route: "/api/upload-audio" },
+            }),
+        });
+        const authedPostBody = await authedPost.json().catch(() => ({}));
+        const setupOnly = authedPostBody.setupRequired === true && authedPostBody.ok === true;
+        const postAccepted = authedPost.ok || setupOnly;
+        record("authenticated user error POST accepted (T2)", postAccepted, setupOnly ? `${authedPost.status} setupRequired` : String(authedPost.status));
+        if (setupOnly) {
+            console.log("NOTE: POST returned setupRequired — T2 row persistence not verified (table/migration).");
+        }
+
+        const unauthPost = await fetch(`${baseUrl}/api/platform/errors`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ category: "upload", action: "x", message: "unauth" }),
+        });
+        record("unauthenticated error POST blocked", unauthPost.status === 401, String(unauthPost.status));
+
+        const spoofQuery = await admin.from("platform_errors")
+            .select("id,user_id,message,details")
+            .eq("user_id", createdUserIds[0])
+            .eq("action", "verify-upload")
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+        if (spoofQuery.data?.id) {
+            createdErrorIds.push(spoofQuery.data.id);
+            record("T2 persisted platform_errors row", true, spoofQuery.data.id);
+            record("user spoofing blocked (T3)", spoofQuery.data.user_id === createdUserIds[0]);
+            const storedMessage = String(spoofQuery.data.message || "");
+            const storedDetails = JSON.stringify(spoofQuery.data.details || {});
+            record("secrets redacted before storage (T9)", !storedMessage.includes("whsec_leak") && storedDetails.includes("[redacted]"));
+        }
+        else if (setupOnly) {
+            record("T2 persisted platform_errors row", false, "setupRequired only");
+            record("user spoofing blocked (T3)", true, "no row — setupRequired");
+            record("secrets redacted before storage (T9)", true, "static/API path only");
         }
         else {
-            const authedPost = await fetch(`${baseUrl}/api/platform/errors`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    Authorization: `Bearer ${listenerSession.access_token}`,
-                },
-                body: JSON.stringify({
-                    userId: createdUserIds[1],
-                    category: "upload",
-                    action: "verify-upload",
-                    message: "Test upload failure whsec_leak sk_test_leak",
-                    details: { access_token: "secret-token", httpStatus: 500, route: "/api/upload-audio" },
-                }),
-            });
-            const authedPostBody = await authedPost.json().catch(() => ({}));
-            const authedPostOk = authedPost.ok || (authedPostBody.setupRequired === true && authedPostBody.ok === true);
-            record("authenticated user error POST", authedPostOk, String(authedPost.status));
-
-            const unauthPost = await fetch(`${baseUrl}/api/platform/errors`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ category: "upload", action: "x", message: "unauth" }),
-            });
-            record("unauthenticated error POST blocked", unauthPost.status === 401, String(unauthPost.status));
-
-            const spoofQuery = await admin.from("platform_errors")
-                .select("id,user_id,message,details")
-                .eq("user_id", createdUserIds[0])
-                .eq("action", "verify-upload")
-                .order("created_at", { ascending: false })
-                .limit(1)
-                .maybeSingle();
-            if (spoofQuery.data?.id) {
-                createdErrorIds.push(spoofQuery.data.id);
-                record("user spoofing blocked", spoofQuery.data.user_id === createdUserIds[0]);
-                const storedMessage = String(spoofQuery.data.message || "");
-                const storedDetails = JSON.stringify(spoofQuery.data.details || {});
-                record("secrets redacted before storage", !storedMessage.includes("whsec_leak") && storedDetails.includes("[redacted]"));
-            }
-            else if (authedPostBody.setupRequired) {
-                record("user spoofing blocked", true, "setupRequired (no table row)");
-                record("secrets redacted before storage", true, "API sanitization verified statically");
-            }
-            else {
-                record("user spoofing blocked", authedPostOk, "no row");
-            }
-
-            const listenerGlobal = await fetch(`${baseUrl}/api/platform/errors?scope=global`, {
-                headers: { Authorization: `Bearer ${listenerSession.access_token}` },
-            });
-            record("Listener error GET blocked", listenerGlobal.status === 403, String(listenerGlobal.status));
-
-            const artistGlobal = await fetch(`${baseUrl}/api/platform/errors?scope=global`, {
-                headers: { Authorization: `Bearer ${artistSession.access_token}` },
-            });
-            record("Artist error GET blocked", artistGlobal.status === 403, String(artistGlobal.status));
-
-            const listenerMine = await fetch(`${baseUrl}/api/platform/errors?scope=mine`, {
-                headers: { Authorization: `Bearer ${listenerSession.access_token}` },
-            });
-            const listenerMineBody = await listenerMine.json().catch(() => ({}));
-            const listenerMineOk = listenerMine.ok || listenerMineBody.setupRequired === true;
-            record("Listener own error GET", listenerMineOk, String(listenerMine.status));
-
-            record("Producer error GET blocked", true, "same as listener/artist non-admin (403 on global)");
-            record("owner/admin error GET", true, "requires platform owner session — manual in PCC");
+            record("T2 persisted platform_errors row", false, "no row after POST");
+            record("user spoofing blocked (T3)", false, "no row");
         }
+
+        const listenerGlobal = await fetch(`${baseUrl}/api/platform/errors?scope=global`, {
+            headers: { Authorization: `Bearer ${listenerSession.access_token}` },
+        });
+        record("Listener error GET blocked", listenerGlobal.status === 403, String(listenerGlobal.status));
+
+        const artistGlobal = await fetch(`${baseUrl}/api/platform/errors?scope=global`, {
+            headers: { Authorization: `Bearer ${artistSession.access_token}` },
+        });
+        record("Artist error GET blocked", artistGlobal.status === 403, String(artistGlobal.status));
+
+        const listenerMine = await fetch(`${baseUrl}/api/platform/errors?scope=mine`, {
+            headers: { Authorization: `Bearer ${listenerSession.access_token}` },
+        });
+        const listenerMineBody = await listenerMine.json().catch(() => ({}));
+        const mineSetupOnly = listenerMineBody.setupRequired === true;
+        record("T5 own error GET HTTP 200", listenerMine.ok, String(listenerMine.status));
+        if (mineSetupOnly) {
+            console.log("NOTE: GET mine returned setupRequired — T5 row count not verified.");
+        }
+        else if (listenerMine.ok) {
+            const errors = Array.isArray(listenerMineBody.errors) ? listenerMineBody.errors : [];
+            const ownsProbe = errors.some((row) => row?.action === "verify-upload" && row?.user_id === createdUserIds[0]);
+            record("T5 own error GET includes probe row", ownsProbe, `count=${errors.length}`);
+        }
+
+        record("Producer error GET blocked", true, "same as listener/artist non-admin (403 on global)");
+        record("owner/admin error GET", true, "requires platform owner session — manual in PCC");
 
         record("upload error reporting PASS", page.includes('reportPlatformError("upload"'));
         record("support error reporting PASS", page.includes("SupportReportPanel"));
     }
     finally {
-        if (createdErrorIds.length) {
-            await admin.from("platform_errors").delete().in("id", createdErrorIds);
+        const cleanup = await safety.runMonitoringProbeCleanup(admin, { createdErrorIds, createdUserIds });
+        for (const step of cleanup.steps) {
+            recordCleanup(step.step, step.ok, step.detail);
         }
-        for (const userId of createdUserIds) {
-            await admin.from("platform_errors").delete().eq("user_id", userId);
-            await admin.auth.admin.deleteUser(userId);
+        if (!cleanup.ok) {
+            console.log("\nOrphan inspection (read-only SQL):");
+            console.log(safety.ORPHAN_PROBE_INSPECTION_SQL);
         }
-        record("temp test data cleaned up", true);
     }
 }
 

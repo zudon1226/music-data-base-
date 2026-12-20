@@ -21,3 +21,8 @@ next-start*.log
 scripts/_phase6-*.mjs
 
 *.pid
+.vercel
+.env*
+supabase/.temp/
+node_modules
+ci-test-results.json

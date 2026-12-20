@@ -1,0 +1,39 @@
+{
+  "phase": "10S.21",
+  "commit": "0f788aaa0a3b175d6ce53926ef55d3a1082f0769",
+  "command": "npm run lint (eslint with default flat config)",
+  "baseline": {
+    "exitCode": 1,
+    "problems": 266,
+    "errors": 75,
+    "warnings": 191,
+    "artifact": "docs/audits/phase-10s21-eslint-full-output.txt"
+  },
+  "after": {
+    "exitCode": 1,
+    "problems": 260,
+    "errors": 72,
+    "warnings": 188,
+    "artifact": "docs/audits/phase-10s21-eslint-full-output-after.txt"
+  },
+  "errorBucketsAfter": {
+    "app/page.tsx": 24,
+    "components": 41,
+    "lib": 7,
+    "app/api": 0
+  },
+  "errorRulesAfter": {
+    "react-hooks/set-state-in-effect": "~56",
+    "react-hooks/refs-during-render": 15,
+    "react-compiler/immutability": 1
+  },
+  "fixesApplied": [
+    "eslint.config.mjs: globalIgnores tmp/** (gitignored isolation)",
+    "prefer-const: app/api/albums/items/route.ts",
+    "prefer-const: app/api/ringtones/marketplace/route.ts",
+    "prefer-const: lib/billing/payment-provider.ts"
+  ],
+  "fullLintPass": false,
+  "note10S22": "71 errors after FollowButton fix — see phase-10s22-android-9d-and-react-lint.md",
+  "androidP0_9D": "NOT_VERIFIED"
+}

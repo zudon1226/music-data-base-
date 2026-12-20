@@ -44,6 +44,8 @@ const gradle = read("android/app/build.gradle");
 record("versionName 1.0.0", gradle.includes('versionName "1.0.0"'));
 record("versionCode 1", gradle.includes("versionCode 1"));
 record("applicationId", gradle.includes('applicationId "com.digitalmusicdatabase.app"'));
+record("mdb release signing gradle", existsSync(join(root, "android/app/mdb-release-signing.gradle")));
+record("bundleRelease npm script", pkg.scripts?.["build:android:bundle"]?.includes("build-android-release-bundle"));
 
 const strings = read("android/app/src/main/res/values/strings.xml");
 record("app name", strings.includes("Music Data Base"));

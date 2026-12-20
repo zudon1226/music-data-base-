@@ -20,9 +20,15 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            debuggable false
+        }
+        debug {
+            applicationIdSuffix ".staging"
         }
     }
 }
+
+apply from: 'mdb-release-signing.gradle'
 
 repositories {
     flatDir{

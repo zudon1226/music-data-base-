@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { approvedFoundingMemberGrantsCreatorUpload } from "@/lib/approved-founding-creator-capabilities";
 import { isMissingFoundingSetup } from "@/lib/admin-auth";
 import {
     isBetaAccessCreatorRecord,
@@ -117,7 +118,10 @@ function resolveCanUpload(
     if (member?.approval_status === "rejected") return false;
     if (member?.approval_status !== "approved") return false;
     if (isListenerAccessMember(member)) return false;
-    return isCreatorUploadAccountType(String(options.accountType || ""), member);
+    if (isCreatorUploadAccountType(String(options.accountType || ""), member)) {
+        return true;
+    }
+    return approvedFoundingMemberGrantsCreatorUpload(member);
 }
 
 export async function loadFoundingMemberByUserId(
