@@ -62,6 +62,7 @@ export function translatePageTitle(view: string, t: TranslateFn, options: PageCo
     if (view === "Podcast Show") return "Podcast Show";
     if (view === "Podcast Episode") return "Podcast Episode";
     if (view === "Podcast Studio") return "Podcast Studio";
+    if (view === "Mixtapes") return "Mixtapes";
     if (view === "Artist Profile") return options.activeArtistName || t("nav.artistProfile");
     if (view === "Producer Profile") return options.activeProducerName || t("nav.producerProfile");
     if (view === "Home" && options.activeTab) {
@@ -80,6 +81,7 @@ export function translatePageSubtitle(view: string, t: TranslateFn, options: Pag
     if (view === "Podcast Show") return "Episodes, follows, and saves for this Podcast show.";
     if (view === "Podcast Episode") return "Play this audio or video Podcast episode.";
     if (view === "Podcast Studio") return "Create, publish, and manage your podcast shows and episodes.";
+    if (view === "Mixtapes") return "DJ mixtapes from MDB creators. Only published, moderation-cleared mixtapes appear here.";
     const subtitleKey = VIEW_SUBTITLE_KEYS[view as DesktopNavView];
     if (subtitleKey) return t(subtitleKey);
     return t("home.defaultSubtitle");

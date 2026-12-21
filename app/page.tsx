@@ -65,10 +65,7 @@ import { copyTextToClipboard } from "../lib/copy-text-to-clipboard";
 import { buildSignupUserMetadata } from "../lib/auth-user-metadata";
 import {
     DEFAULT_SIGNUP_ACCOUNT_TYPE,
-    SIGNUP_ACCOUNT_TYPES,
     type SignupAccountType,
-    normalizeSignupAccountType,
-    signupAccountTypeLabel,
 } from "../lib/signup-account-type";
 import { SESSION_EXPIRED_MESSAGE } from "../lib/client-api-auth";
 import { DESKTOP_PROTECTED_API_LOGIN_REQUIRED_MESSAGE } from "../lib/desktop-protected-api-pipeline";
@@ -92,6 +89,15 @@ import { MobileAppHorizontalNav } from "../components/mobile-app-horizontal-nav"
 import { MobileContentActionSheet } from "../components/mobile-content-action-sheet";
 import { SidekickShell } from "../components/sidekick/sidekick-shell";
 import { MdbPublicEntryHub } from "../components/public-beta/mdb-public-entry";
+import { CreatorSignupIntro } from "../components/public-beta/creator-signup-intro";
+import {
+    CREATOR_SIGNUP_ACCOUNT_TYPES,
+    CREATOR_SIGNUP_TYPE_DETAILS,
+    DEFAULT_CREATOR_SIGNUP_ACCOUNT_TYPE,
+    LISTENER_SIGNUP_SUBTITLE,
+    resolveAudienceSignupAccountType,
+    type SignupAudience,
+} from "../lib/public-signup-audience";
 import {
     clearPublicLandingDestination,
     consumePublicLandingDestination,
@@ -252,7 +258,6 @@ import {
     HOME_MIXTAPE_EMPTY_MESSAGE,
     HOME_MIXTAPE_LISTENING_NOTE,
     homeMixtapeCoverUrl,
-    isHomeMixtapeSectionEnabled,
     loadHomeMixtapeShelf,
     type HomeMixtapeClient,
 } from "../lib/home-mixtape-discovery";
@@ -1021,7 +1026,7 @@ type MediaDownloadVaultItem = {
     downloadCount: number;
     downloadedAt: string;
 };
-type View = "Home" | "Marketplace" | "Podcasts" | "Podcast Show" | "Podcast Episode" | "Podcast Studio" | "Sales" | "License History" | "Trending" | "Beats" | "Artists" | "Videos" | "Library" | "Liked" | "Following" | "Recently Played" | "Queue" | "Playlists" | "Profile" | "Notifications" | "Artist Dashboard" | "Artist Profile" | "Producer Dashboard" | "Producer Profile" | "My Ringtones" | "Ringtone Marketplace" | "My Purchased Ringtones" | "Favorite Ringtones" | "Sponsor" | "Platform Control Center";
+type View = "Home" | "Marketplace" | "Podcasts" | "Mixtapes" | "Podcast Show" | "Podcast Episode" | "Podcast Studio" | "Sales" | "License History" | "Trending" | "Beats" | "Artists" | "Videos" | "Library" | "Liked" | "Following" | "Recently Played" | "Queue" | "Playlists" | "Profile" | "Notifications" | "Artist Dashboard" | "Artist Profile" | "Producer Dashboard" | "Producer Profile" | "My Ringtones" | "Ringtone Marketplace" | "My Purchased Ringtones" | "Favorite Ringtones" | "Sponsor" | "Platform Control Center";
 type PodcastShellProps = {
     initialPodcastShowId?: string;
     initialPodcastEpisodeId?: string;
@@ -4352,6 +4357,7 @@ function PageContent({
     const [authMessage, setAuthMessage] = useState("");
     const [authBusy, setAuthBusy] = useState(false);
     const [authAccountType, setAuthAccountType] = useState<SignupAccountType>(DEFAULT_SIGNUP_ACCOUNT_TYPE);
+    const [authSignupAudience, setAuthSignupAudience] = useState<SignupAudience>("listener");
     const [authAcceptTerms, setAuthAcceptTerms] = useState(false);
     const [authAcceptPrivacy, setAuthAcceptPrivacy] = useState(false);
     const [authAcceptCreatorUpload, setAuthAcceptCreatorUpload] = useState(false);
@@ -9994,10 +10000,9 @@ function PageContent({
             badge: "New Album",
         })),
     ].sort((a, b) => b.score - a.score).slice(0, 14), [audioSongs, resolvedAlbums, videos]);
-    const homeMixtapesEnabled = isHomeMixtapeSectionEnabled();
     const [homeMixtapeShelf, setHomeMixtapeShelf] = useState<{ loaded: boolean; mixtapes: Mixtape[]; error: string }>({ loaded: false, mixtapes: [], error: "" });
     useEffect(() => {
-        if (!homeMixtapesEnabled || view !== "Home" || !accountUserId)
+        if ((view !== "Home" && view !== "Mixtapes") || !accountUserId)
             return;
         let cancelled = false;
         void loadHomeMixtapeShelf(supabase as unknown as HomeMixtapeClient).then((result) => {
@@ -10007,12 +10012,43 @@ function PageContent({
         return () => {
             cancelled = true;
         };
-    }, [homeMixtapesEnabled, view, accountUserId]);
+    }, [view, accountUserId]);
     const [openHomeMixtapeId, setOpenHomeMixtapeId] = useState("");
     const openHomeMixtape = homeMixtapeShelf.mixtapes.find((mixtape) => mixtape.id === openHomeMixtapeId) || null;
     const playHomeMixtapeSong = (song: MixtapePlaybackSong) => {
         playSong(song);
     };
+    const renderMixtapeDiscovery = (placement: "home" | "page") => (<section className="artist-section discovery-section" id={placement === "home" ? "home-mixtapes" : "mixtapes-discovery"} data-home-mixtapes="true" data-mixtapes-placement={placement}>
+        <div className="artist-section-title">
+          <div>
+            <span className="section-kicker">Mixtapes</span>
+            <h3>Mixtapes from MDB creators</h3>
+          </div>
+          <span className="home-mixtape-title-actions">
+            <span>{homeMixtapeShelf.mixtapes.length} {homeMixtapeShelf.mixtapes.length === 1 ? "mixtape" : "mixtapes"}</span>
+            {placement === "home" ? (<button type="button" className="home-mixtape-view-all" data-open-mixtapes="true" onClick={() => handleNav("Mixtapes")}>Open Mixtapes</button>) : null}
+          </span>
+        </div>
+        {!homeMixtapeShelf.loaded ? (<p className="empty-state" data-home-mixtapes-loading="true">Loading mixtapes…</p>) : homeMixtapeShelf.mixtapes.length > 0 ? (<>
+            <ul className="home-mixtape-shelf" aria-label="Mixtape Discovery">
+              {homeMixtapeShelf.mixtapes.map((mixtape) => {
+                const cover = homeMixtapeCoverUrl(mixtape);
+                const open = openHomeMixtapeId === mixtape.id;
+                return (<li key={mixtape.id} className="home-mixtape-card" data-home-mixtape-id={mixtape.id}>
+                  <button type="button" className="home-mixtape-open" aria-expanded={open} aria-controls="home-mixtape-detail" onClick={() => setOpenHomeMixtapeId(open ? "" : mixtape.id)}>
+                    <img src={cover || BRAND_LOGO} alt="" loading="lazy"/>
+                    <span>
+                      <strong>{mixtape.title}</strong>
+                      <small>{[mixtape.categoryLabel, mixtape.genre].filter(Boolean).join(" · ") || "Mixtape"}</small>
+                      <small>{mixtape.trackCount || 0} {mixtape.trackCount === 1 ? "track" : "tracks"}{mixtape.explicitContent ? " · Explicit" : ""}</small>
+                    </span>
+                  </button>
+                </li>);
+              })}
+            </ul>
+            {openHomeMixtape ? (<HomeMixtapeDetail key={openHomeMixtape.id} panelId="home-mixtape-detail" mixtape={openHomeMixtape} userId={accountUserId} fetcher={desktopActionFetch} fallbackCover={BRAND_LOGO} activeSongId={activeMediaType === "song" ? currentSong?.id : undefined} onPlay={playHomeMixtapeSong} onClose={() => setOpenHomeMixtapeId("")}/>) : (<p className="home-mixtape-note">{HOME_MIXTAPE_LISTENING_NOTE}</p>)}
+          </>) : (<p className="empty-state" data-home-mixtapes-empty="true">{homeMixtapeShelf.error || HOME_MIXTAPE_EMPTY_MESSAGE}</p>)}
+      </section>);
     const trendingDiscoveryItems = useMemo<DiscoveryFeedItem[]>(() => [
         ...trendingSongs.slice(0, 5).map((song) => ({
             id: song.id,
@@ -17412,9 +17448,10 @@ function PageContent({
                 }
             }
             const signupDisplayName = authName.trim() || email.split("@")[0];
-            const signupAccountType = normalizeSignupAccountType(authAccountType) || DEFAULT_SIGNUP_ACCOUNT_TYPE;
-            if (authMode === "signup" && !normalizeSignupAccountType(authAccountType)) {
-                setAuthMessage("Choose a valid account type.");
+            const audienceAccountType = resolveAudienceSignupAccountType(authSignupAudience, authAccountType);
+            const signupAccountType = audienceAccountType || DEFAULT_SIGNUP_ACCOUNT_TYPE;
+            if (authMode === "signup" && !audienceAccountType) {
+                setAuthMessage(authSignupAudience === "creator" ? "Choose Artist, Producer, Artist & Producer, or Podcaster." : "Choose a valid account type.");
                 setAuthBusy(false);
                 return;
             }
@@ -17557,6 +17594,7 @@ function PageContent({
             setAuthPassword("");
             setAuthName("");
             setAuthAccountType(DEFAULT_SIGNUP_ACCOUNT_TYPE);
+            setAuthSignupAudience("listener");
             setAuthMessage(authMode === "signup"
                 ? (access?.canAccessApp
                     ? (signupAccountType === "listener"
@@ -19425,6 +19463,7 @@ function PageContent({
                     clearPublicLandingDestination(window.sessionStorage);
                     setPublicEntryView("auth");
                     setAuthMode("signup");
+                    setAuthSignupAudience("listener");
                     setAuthAccountType("listener");
                     setAuthMessage("");
                 }}
@@ -19432,6 +19471,7 @@ function PageContent({
                     clearPublicLandingDestination(window.sessionStorage);
                     setPublicEntryView("auth");
                     setAuthMode("signup");
+                    setAuthSignupAudience("creator");
                     setAuthAccountType("artist");
                     setAuthMessage("");
                 }}
@@ -19457,6 +19497,7 @@ function PageContent({
         data-roles-ready={accountRolesReady ? "true" : "false"}
         data-founding-ready={foundingAccessReady ? "true" : "false"}
         data-held-post-auth={shouldHoldLoginSurface ? "true" : "false"}
+        data-signup-audience={authMode === "signup" && authCredentialView !== "forgot" ? authSignupAudience : undefined}
       >
         <section className="auth-panel">
           <div className="auth-mark">
@@ -19477,7 +19518,7 @@ function PageContent({
             Back to home
           </button>
 
-          <div className="auth-copy">
+          {authMode === "signup" && authCredentialView !== "forgot" && authSignupAudience === "creator" ? (<CreatorSignupIntro/>) : (<div className="auth-copy">
             <h1>{authCredentialView === "forgot"
                 ? t("auth.forgotPasswordTitle")
                 : authMode === "signup"
@@ -19486,9 +19527,9 @@ function PageContent({
             <p>{authCredentialView === "forgot"
                 ? t("auth.forgotPasswordSubtitle")
                 : authMode === "signup"
-                    ? "Choose Listener, Artist, Producer, or Podcaster. No invite code required — confirm your email to activate your account."
+                    ? LISTENER_SIGNUP_SUBTITLE
                     : t("auth.signupSubtitle")}</p>
-          </div>
+          </div>)}
 
           <LanguageSelector compact className="auth-language-selector"/>
 
@@ -19514,12 +19555,12 @@ function PageContent({
                 <input name="name" value={authName} onChange={(event) => setAuthName(event.target.value)} placeholder={t("auth.namePlaceholder")}/>
               </label>)}
 
-            {authMode === "signup" && (
+            {authMode === "signup" && authSignupAudience === "creator" && (
               <fieldset className="auth-account-type" data-signup-account-type="true">
-                <legend>{t("auth.accountType")}</legend>
+                <legend>Creator type</legend>
                 <p className="auth-account-type-help">{t("auth.accountTypeHelp")}</p>
-                <div className="auth-account-type-grid" role="radiogroup" aria-label={t("auth.accountType")}>
-                  {SIGNUP_ACCOUNT_TYPES.map((type) => {
+                <div className="auth-account-type-grid" role="radiogroup" aria-label="Creator type">
+                  {CREATOR_SIGNUP_ACCOUNT_TYPES.map((type) => {
                     const selected = authAccountType === type;
                     const optionId = `signup-account-type-${type}`;
                     return (
@@ -19537,7 +19578,10 @@ function PageContent({
                           checked={selected}
                           onChange={() => setAuthAccountType(type)}
                         />
-                        <span>{signupAccountTypeLabel(type)}</span>
+                        <span className="mdb-creator-type-text">
+                          <strong>{CREATOR_SIGNUP_TYPE_DETAILS[type].label}</strong>
+                          <small>{CREATOR_SIGNUP_TYPE_DETAILS[type].description}</small>
+                        </span>
                       </label>
                     );
                   })}
@@ -19609,7 +19653,7 @@ function PageContent({
 
             {authMode === "signup" && (
               <SignupLegalAcceptance
-                accountType={authAccountType}
+                accountType={resolveAudienceSignupAccountType(authSignupAudience, authAccountType) || authAccountType}
                 acceptTerms={authAcceptTerms}
                 acceptPrivacy={authAcceptPrivacy}
                 acceptCreatorUpload={authAcceptCreatorUpload}
@@ -19623,9 +19667,26 @@ function PageContent({
 
             <button type="submit" disabled={authBusy}>
               {authMode === "signup" ? <UserPlus size={17}/> : <LogIn size={17}/>}
-              {authBusy ? t("common.working") : authMode === "signup" ? t("auth.signUp") : t("auth.login")}
+              {authBusy ? t("common.working") : authMode === "signup" ? (authSignupAudience === "creator" ? "Create creator account" : t("auth.signUp")) : t("auth.login")}
             </button>
           </form>)}
+
+          {authMode === "signup" && authCredentialView !== "forgot" && (<button
+              type="button"
+              className="mdb-signup-audience-switch"
+              data-signup-audience-switch={authSignupAudience === "creator" ? "listener" : "creator"}
+              onClick={() => {
+                  const nextAudience: SignupAudience = authSignupAudience === "creator" ? "listener" : "creator";
+                  setAuthSignupAudience(nextAudience);
+                  setAuthAccountType(nextAudience === "creator" ? DEFAULT_CREATOR_SIGNUP_ACCOUNT_TYPE : "listener");
+                  setAuthAcceptCreatorUpload(false);
+                  setAuthMessage("");
+              }}
+            >
+              {authSignupAudience === "creator"
+                  ? "Just want to listen? Create a Listener account"
+                  : "Artist, producer or podcaster? Join the creator beta"}
+            </button>)}
 
           <button className="auth-switch" onClick={() => {
                 if (authCredentialView === "forgot") {
@@ -20949,6 +21010,8 @@ function PageContent({
                 {!isAuthenticated ? (<button className="sub-btn" type="button" onClick={() => {
                     setPublicEntryView("auth");
                     setAuthMode("signup");
+                    setAuthSignupAudience("listener");
+                    setAuthAccountType("listener");
                     setAuthMessage("");
                 }}>
                   Free Sign Up
@@ -20984,6 +21047,8 @@ function PageContent({
               </div>
               </>)}
             </section>
+
+            {renderMixtapeDiscovery("home")}
 
             {discoveryForYouItems.length > 0 && (<section className="artist-section discovery-section">
                 <div className="artist-section-title">
@@ -21022,35 +21087,6 @@ function PageContent({
                 <section className="discovery-grid home-discovery-grid" aria-label="New Release Discovery">
                   {newReleaseDiscoveryItems.map(renderDiscoveryItemCard)}
                 </section>
-              </section>)}
-
-            {homeMixtapesEnabled && (<section className="artist-section discovery-section" id="home-mixtapes" data-home-mixtapes="true">
-                <div className="artist-section-title">
-                  <div>
-                    <span className="section-kicker">Mixtapes</span>
-                    <h3>Mixtapes from MDB creators</h3>
-                  </div>
-                  <span>{homeMixtapeShelf.mixtapes.length} {homeMixtapeShelf.mixtapes.length === 1 ? "mixtape" : "mixtapes"}</span>
-                </div>
-                {!homeMixtapeShelf.loaded ? (<p className="empty-state" data-home-mixtapes-loading="true">Loading mixtapes…</p>) : homeMixtapeShelf.mixtapes.length > 0 ? (<>
-                    <ul className="home-mixtape-shelf" aria-label="Mixtape Discovery">
-                      {homeMixtapeShelf.mixtapes.map((mixtape) => {
-                        const cover = homeMixtapeCoverUrl(mixtape);
-                        const open = openHomeMixtapeId === mixtape.id;
-                        return (<li key={mixtape.id} className="home-mixtape-card" data-home-mixtape-id={mixtape.id}>
-                          <button type="button" className="home-mixtape-open" aria-expanded={open} aria-controls="home-mixtape-detail" onClick={() => setOpenHomeMixtapeId(open ? "" : mixtape.id)}>
-                            <img src={cover || BRAND_LOGO} alt="" loading="lazy"/>
-                            <span>
-                              <strong>{mixtape.title}</strong>
-                              <small>{[mixtape.categoryLabel, mixtape.genre].filter(Boolean).join(" · ") || "Mixtape"}</small>
-                              <small>{mixtape.trackCount || 0} {mixtape.trackCount === 1 ? "track" : "tracks"}{mixtape.explicitContent ? " · Explicit" : ""}</small>
-                            </span>
-                          </button>
-                        </li>);
-                      })}
-                    </ul>
-                    {openHomeMixtape ? (<HomeMixtapeDetail key={openHomeMixtape.id} panelId="home-mixtape-detail" mixtape={openHomeMixtape} userId={accountUserId} fetcher={desktopActionFetch} fallbackCover={BRAND_LOGO} activeSongId={activeMediaType === "song" ? currentSong?.id : undefined} onPlay={playHomeMixtapeSong} onClose={() => setOpenHomeMixtapeId("")}/>) : (<p className="home-mixtape-note">{HOME_MIXTAPE_LISTENING_NOTE}</p>)}
-                  </>) : (<p className="empty-state" data-home-mixtapes-empty="true">{homeMixtapeShelf.error || HOME_MIXTAPE_EMPTY_MESSAGE}</p>)}
               </section>)}
 
             {suggestedCreatorItems.length > 0 && (<section className="artist-section discovery-section">
@@ -22472,6 +22508,8 @@ function PageContent({
               onOpenShow={openPodcastShow}
               onOpenEpisode={openPodcastEpisode}
             />
+          ) : view === "Mixtapes" ? (
+            renderMixtapeDiscovery("page")
           ) : view === "Podcast Show" ? (
             <PodcastShowWorkspace
               userId={accountUserId}

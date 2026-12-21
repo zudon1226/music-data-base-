@@ -5,6 +5,8 @@ export const DESKTOP_NAV_TRANSLATION_KEYS: Record<DesktopNavView, TranslationKey
     Home: "nav.home",
     Marketplace: "nav.marketplace",
     Podcasts: "nav.videos",
+    // Fixed English label (see FIXED_LABEL_NAV_VIEWS); key only satisfies the record type.
+    Mixtapes: "home.title",
     "Ringtone Marketplace": "ringtones.marketplace",
     "My Purchased Ringtones": "ringtones.myPurchasedRingtones",
     "Favorite Ringtones": "ringtones.favoriteRingtones",

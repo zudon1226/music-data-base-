@@ -23,6 +23,7 @@ export const PUBLIC_LANDING_DESTINATION_VIEWS = [
     "Home",
     "Videos",
     "Podcasts",
+    "Mixtapes",
     "Ringtone Marketplace",
     "My Ringtones",
     "My Purchased Ringtones",
@@ -53,7 +54,7 @@ export const PUBLIC_LANDING_FEATURES: readonly PublicLandingFeature[] = [
     { id: "playlists", title: "Playlists", description: "Build and manage your playlists.", view: "Playlists" },
     { id: "recently-played", title: "Recently Played", description: "Pick up where you left off.", view: "Recently Played" },
     { id: "favorites", title: "Favorites", description: "Keep the songs and videos you love.", view: "Liked" },
-    { id: "mixtapes", title: "Mixtapes", description: "Discover DJ mixtapes on MDB.", view: "Home", anchor: "home-mixtapes" },
+    { id: "mixtapes", title: "Mixtapes", description: "Discover DJ mixtapes on MDB.", view: "Mixtapes" },
     { id: "queue", title: "Queue", description: "Line up what plays next.", view: "Queue" },
 ];
 

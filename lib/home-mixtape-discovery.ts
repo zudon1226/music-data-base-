@@ -20,11 +20,6 @@ export const HOME_MIXTAPE_ERROR_MESSAGE = "Mixtapes could not be loaded right no
 
 export const HOME_MIXTAPE_LISTENING_NOTE = "Choose a mixtape to see its tracks and play them in the MDB player.";
 
-/** On unless explicitly disabled with NEXT_PUBLIC_HOME_MIXTAPES_ENABLED=false. */
-export function isHomeMixtapeSectionEnabled(flag: string | undefined = process.env.NEXT_PUBLIC_HOME_MIXTAPES_ENABLED) {
-    return String(flag ?? "").trim().toLowerCase() !== "false";
-}
-
 /** Only absolute https covers render; storage paths in the private bucket are never exposed. */
 export function homeMixtapeCoverUrl(mixtape: Pick<Mixtape, "coverImageUrl">) {
     const url = String(mixtape.coverImageUrl || "").trim();

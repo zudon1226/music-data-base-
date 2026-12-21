@@ -34,7 +34,13 @@ record("approve service exists", invite.includes("ensureOrdinaryCreatorAppAccess
 record("signup UI has no invite field for any account type", !page.includes('t("auth.inviteCode")') && !page.includes("creatorSelfSignupEnabled"));
 record("profile beta access copy", page.includes("isBetaAccessCreator"));
 record("pending flow preserved when flag off", activation.includes("pending_approval"));
-record("signup copy states no invite required", page.includes("No invite code required"));
+const signupAudience = read("lib/public-signup-audience.ts");
+record(
+    "signup copy states no invite required",
+    (signupAudience.match(/No invite code required/g) || []).length >= 2 &&
+        /\?\s*LISTENER_SIGNUP_SUBTITLE\b/.test(page) &&
+        /<CreatorSignupIntro\s*\/>/.test(page),
+);
 record("trusted signup account type module", read("lib/signup-account-type-trust.ts").includes("resolveTrustedSignupAccountType"));
 record("activation uses trusted account type", activation.includes("resolveTrustedSignupAccountType"));
 record("legal signup locks account type", read("lib/legal-acceptance-service.ts").includes("lockSignupAccountTypeAtRegistration"));

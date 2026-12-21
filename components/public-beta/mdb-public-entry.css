@@ -95,7 +95,7 @@
   width: 44px;
   height: 44px;
   border-radius: 10px;
-  border: 1px solid var(--landing-border-gold);
+  border: 1.5px solid var(--landing-gold);
   background: rgba(212, 175, 55, 0.08);
   color: var(--landing-gold-bright);
   cursor: pointer;
@@ -149,10 +149,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.mdb-landing-desktop-nav {
-  display: none;
 }
 
 .mdb-landing-header-login {
@@ -225,6 +221,23 @@
   filter: brightness(0.94);
 }
 
+.mdb-landing-btn--outline {
+  background: rgba(3, 8, 5, 0.45);
+  border: 1.5px solid var(--landing-gold);
+  color: var(--landing-gold-bright);
+  box-shadow: 0 0 16px rgba(212, 175, 55, 0.18);
+}
+
+.mdb-landing-btn--outline:hover {
+  background: rgba(212, 175, 55, 0.14);
+  border-color: var(--landing-gold-bright);
+  box-shadow: 0 0 0 3px rgba(255, 217, 90, 0.2), 0 0 22px rgba(212, 175, 55, 0.3);
+}
+
+.mdb-landing-btn--outline:active {
+  transform: translateY(1px);
+}
+
 .mdb-landing-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
@@ -256,29 +269,51 @@
   pointer-events: none;
 }
 
-.mdb-landing-hero-art {
-  width: clamp(150px, 42vw, 280px);
-  aspect-ratio: 1;
-  border-radius: 24px;
-  overflow: hidden;
-  border: 1px solid var(--landing-border-gold);
-  box-shadow: 0 0 40px rgba(212, 175, 55, 0.3), 0 18px 50px rgba(0, 0, 0, 0.55);
+/* Headphones frame the logo medallion and the MDB lettering; sizes follow the stage width. */
+.mdb-landing-hero-stage {
+  position: relative;
+  width: clamp(260px, 78vw, 520px);
+  aspect-ratio: 4 / 3;
+  container-type: inline-size;
 }
 
-.mdb-landing-hero-art img {
-  display: block;
+.mdb-landing-headphones {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 0 18px rgba(212, 175, 55, 0.35)) drop-shadow(0 14px 30px rgba(0, 0, 0, 0.55));
+}
+
+.mdb-landing-hero-logo {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  width: 18%;
+  height: auto;
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  border: 2px solid var(--landing-gold);
   object-fit: cover;
+  box-shadow: 0 0 24px rgba(255, 217, 90, 0.45);
 }
 
 .mdb-landing-hero-title {
-  margin: 4px 0 0;
-  font-size: clamp(48px, 15vw, 104px);
-  line-height: 0.95;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 77%;
+  transform: translateY(-50%);
+  margin: 0;
+  text-align: center;
+  font-size: clamp(48px, 12vw, 90px);
+  font-size: 17.5cqw;
+  line-height: 1;
   font-weight: 900;
-  letter-spacing: 0.12em;
-  padding-left: 0.12em;
+  letter-spacing: 0.08em;
+  padding-left: 0.08em;
   background: linear-gradient(180deg, #fff3b0 0%, #f2c94c 35%, #b8861d 70%, #ffe27a 100%);
   -webkit-background-clip: text;
   background-clip: text;
@@ -290,8 +325,9 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: min(420px, 100%);
+  width: min(560px, 100%);
   height: 76px;
+  margin-top: 4px;
 }
 
 .mdb-landing-waveform {
@@ -340,6 +376,7 @@
   font-weight: 900;
   letter-spacing: 0.16em;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 /* ---------- Registration ---------- */
@@ -353,23 +390,37 @@
 }
 
 .mdb-landing-panel {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   gap: 10px;
-  align-content: start;
   min-width: 0;
-  padding: 18px;
+  padding: 22px 18px;
   border-radius: 16px;
-  border: 1px solid var(--landing-border-gold);
+  text-align: center;
+  border: 1px solid rgba(212, 175, 55, 0.5);
   background:
     linear-gradient(160deg, rgba(212, 175, 55, 0.1), transparent 45%),
     var(--landing-surface);
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.4);
 }
 
+.mdb-landing-panel-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 1.5px solid var(--landing-gold);
+  background: radial-gradient(circle at 30% 25%, rgba(255, 217, 90, 0.3), rgba(212, 175, 55, 0.06) 70%);
+  color: var(--landing-gold-bright);
+  box-shadow: 0 0 18px rgba(212, 175, 55, 0.3);
+}
+
 .mdb-landing-panel h2 {
   margin: 0;
   color: var(--landing-gold-bright);
-  font-size: clamp(15px, 4vw, 18px);
+  font-size: clamp(16px, 4.2vw, 21px);
   font-weight: 900;
   letter-spacing: 0.06em;
   overflow-wrap: anywhere;
@@ -384,7 +435,9 @@
 
 .mdb-landing-panel .mdb-landing-btn {
   width: 100%;
-  margin-top: 4px;
+  min-height: 50px;
+  margin-top: auto;
+  font-size: 15px;
 }
 
 .mdb-landing-login-line {
@@ -429,6 +482,11 @@
   color: var(--landing-text);
 }
 
+.mdb-landing-section--features {
+  padding-top: 18px;
+}
+
+/* Phones: two columns, the 11th tile spans the row. Desktop: five tiles, then six (see breakpoints). */
 .mdb-landing-feature-grid {
   list-style: none;
   margin: 0;
@@ -438,22 +496,35 @@
   gap: 10px;
 }
 
+.mdb-landing-feature-grid > li {
+  min-width: 0;
+}
+
 .mdb-landing-feature {
   display: grid;
-  justify-items: start;
-  align-content: start;
-  gap: 6px;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
   width: 100%;
   height: 100%;
-  min-height: 120px;
-  padding: 14px;
+  min-height: 96px;
+  padding: 14px 10px;
   border-radius: 14px;
-  border: 1px solid var(--landing-border-green);
-  background: var(--landing-surface);
+  border: 1px solid var(--landing-border-gold);
+  background:
+    linear-gradient(160deg, rgba(212, 175, 55, 0.08), transparent 50%),
+    var(--landing-surface);
   color: var(--landing-text);
-  text-align: left;
+  text-align: center;
+  position: relative;
   cursor: pointer;
   transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+}
+
+.mdb-landing-feature .mdb-landing-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
 }
 
 .mdb-landing-feature:hover {
@@ -466,15 +537,21 @@
 }
 
 .mdb-landing-feature strong {
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 900;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
+/* Descriptions stay available to screen readers via aria-describedby. */
 .mdb-landing-feature small {
-  color: var(--landing-text-soft);
-  font-size: 12.5px;
-  line-height: 1.35;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .mdb-landing-icon {
@@ -609,6 +686,19 @@
   .mdb-landing-header-login svg {
     display: none;
   }
+
+  .mdb-landing-slogan {
+    font-size: clamp(10px, 2.75vw, 13px);
+    letter-spacing: 0.1em;
+  }
+
+  .mdb-landing-feature-grid > li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .mdb-landing-feature {
+    min-height: 88px;
+  }
 }
 
 @media (max-width: 359px) {
@@ -636,46 +726,21 @@
   }
 
   .mdb-landing-feature-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
 @media (min-width: 960px) {
-  .mdb-landing-menu-toggle,
   .mdb-landing-menu {
-    display: none;
-  }
-
-  .mdb-landing-brand {
-    flex: 0 1 auto;
-  }
-
-  .mdb-landing-desktop-nav {
-    display: flex;
-    flex: 1 1 auto;
-    justify-content: center;
-    gap: 4px;
-  }
-
-  .mdb-landing-desktop-nav button {
-    min-height: 44px;
-    padding: 0 14px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--landing-text-soft);
-    font-size: 14px;
-    font-weight: 800;
-    cursor: pointer;
-  }
-
-  .mdb-landing-desktop-nav button:hover {
-    color: var(--landing-neon);
-    background: rgba(57, 255, 136, 0.08);
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   }
 
   .mdb-landing-hero {
-    padding-top: 34px;
+    padding-top: 26px;
+  }
+
+  .mdb-landing-hero-stage {
+    width: clamp(360px, 40vw, 500px);
   }
 
   .mdb-landing-hero-player {
@@ -687,8 +752,28 @@
     height: 78px;
   }
 
+  .mdb-landing-join {
+    gap: 18px;
+  }
+}
+
+/* Five tiles on the first row, six on the second (30-track grid: spans of 6 and 5). */
+@media (min-width: 1024px) {
   .mdb-landing-feature-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(30, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .mdb-landing-feature-grid > li {
+    grid-column: span 5;
+  }
+
+  .mdb-landing-feature-grid > li:nth-child(-n + 5) {
+    grid-column: span 6;
+  }
+
+  .mdb-landing-feature {
+    min-height: 112px;
   }
 }
 
