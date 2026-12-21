@@ -1,0 +1,306 @@
+/*
+ * Public signup views (Listener SIGN UP and creator JOIN THE BETA). Every rule is scoped to
+ * .auth-page[data-signup-audience], which only renders on the signed-out signup form.
+ */
+
+.auth-page[data-signup-audience] {
+  background:
+    radial-gradient(120% 55% at 50% 0%, rgba(212, 175, 55, 0.16), transparent 62%),
+    radial-gradient(90% 45% at 50% 100%, rgba(57, 255, 136, 0.07), transparent 70%),
+    linear-gradient(180deg, #07160d 0%, #030805 58%, #020503 100%);
+  overflow-x: hidden;
+}
+
+.auth-page[data-signup-audience] .auth-panel {
+  border-color: rgba(212, 175, 55, 0.45);
+  background:
+    linear-gradient(160deg, rgba(212, 175, 55, 0.09), transparent 42%),
+    rgba(9, 22, 14, 0.96);
+  box-shadow: 0 20px 70px rgba(0, 0, 0, 0.5), 0 0 34px rgba(212, 175, 55, 0.12);
+}
+
+.auth-page[data-signup-audience="creator"] .auth-panel {
+  width: min(620px, 100%);
+}
+
+main.auth-page[data-signup-audience="creator"] .auth-panel .auth-mark img {
+  width: min(132px, 36vw);
+  height: auto;
+}
+
+main.auth-page[data-signup-audience] .auth-panel .auth-form input:not([type="checkbox"]):not([type="radio"]) {
+  min-height: 44px;
+}
+
+.auth-page[data-signup-audience] .legal-links-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.auth-page[data-signup-audience] .auth-form button[type="submit"] {
+  background: linear-gradient(180deg, #ffe27a 0%, #e2b33c 48%, #b8861d 100%);
+  color: #1a1200;
+  border: 1px solid rgba(255, 226, 122, 0.7);
+  border-radius: 999px;
+  letter-spacing: 0.06em;
+  box-shadow: 0 6px 22px rgba(212, 175, 55, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.auth-page[data-signup-audience] .auth-form button[type="submit"]:not(:disabled):hover {
+  filter: brightness(1.08);
+  box-shadow: 0 0 0 3px rgba(255, 217, 90, 0.25), 0 8px 26px rgba(212, 175, 55, 0.38);
+}
+
+/* ---------- Creator intro ---------- */
+
+.mdb-creator-signup-intro {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 14px;
+  text-align: center;
+}
+
+.mdb-creator-signup-kicker {
+  justify-self: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(57, 255, 136, 0.35);
+  color: #39ff88;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+}
+
+.mdb-creator-signup-title {
+  margin: 0;
+  font-size: clamp(24px, 6vw, 32px);
+  line-height: 1.1;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  background: linear-gradient(180deg, #fff3b0 0%, #f2c94c 40%, #b8861d 78%, #ffe27a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.mdb-creator-signup-subtitle {
+  margin: 0;
+  color: #c9d4cc;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.mdb-creator-signup-steps-panel {
+  margin: 16px 0 4px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(57, 255, 136, 0.18);
+  background: rgba(3, 8, 5, 0.55);
+}
+
+.mdb-creator-signup-steps-title {
+  margin: 0 0 10px;
+  color: #39ff88;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.mdb-creator-signup-steps {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.mdb-creator-signup-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: #ffffff;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.mdb-creator-signup-step-number {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ffe27a 0%, #e2b33c 48%, #b8861d 100%);
+  color: #1a1200;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+/* ---------- Creator type cards ---------- */
+
+main.auth-page[data-signup-audience="creator"] .auth-panel .auth-account-type {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 4px;
+}
+
+main.auth-page[data-signup-audience="creator"] .auth-panel .auth-account-type legend {
+  margin: 0 0 2px;
+  color: #ffd95a;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+main.auth-page[data-signup-audience="creator"] .auth-panel .auth-account-type-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.auth-page[data-signup-audience="creator"] .auth-account-type-option {
+  position: relative;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 64px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(212, 175, 55, 0.35);
+  background: rgba(3, 8, 5, 0.7);
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+main.auth-page[data-signup-audience="creator"] .auth-panel .auth-account-type-option {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 10px;
+}
+
+.auth-page[data-signup-audience="creator"] .auth-account-type-option:last-child:nth-child(odd) {
+  grid-column: auto;
+}
+
+.auth-page[data-signup-audience="creator"] .auth-account-type-option:hover {
+  border-color: rgba(255, 217, 90, 0.75);
+}
+
+main.auth-page[data-signup-audience="creator"] .auth-panel .auth-account-type-option.is-selected {
+  border-color: #ffd95a;
+  background: linear-gradient(160deg, rgba(255, 217, 90, 0.2), rgba(212, 175, 55, 0.07) 70%), rgba(3, 8, 5, 0.85);
+  box-shadow: inset 0 0 0 1px rgba(255, 217, 90, 0.7), 0 0 22px rgba(212, 175, 55, 0.28);
+}
+
+.auth-page[data-signup-audience="creator"] .auth-account-type-option.is-selected::after {
+  content: "✓" / "";
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ffe27a 0%, #e2b33c 48%, #b8861d 100%);
+  color: #1a1200;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+main.auth-page[data-signup-audience="creator"] .auth-panel .auth-account-type-option input {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  margin: 1px 0 0;
+  accent-color: #e2b33c;
+  cursor: pointer;
+}
+
+.mdb-creator-type-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.auth-page[data-signup-audience="creator"] .mdb-creator-type-text strong {
+  padding-right: 28px;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.auth-page[data-signup-audience="creator"] .auth-account-type-option.is-selected .mdb-creator-type-text strong {
+  color: #ffd95a;
+}
+
+.auth-page[data-signup-audience="creator"] .mdb-creator-type-text small {
+  color: #c9d4cc;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-transform: none;
+}
+
+.mdb-signup-audience-switch {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #39ff88;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.mdb-signup-audience-switch:hover {
+  color: #8dffbe;
+}
+
+.mdb-signup-audience-switch:focus-visible {
+  outline: 2px solid #ffd95a;
+  outline-offset: 2px;
+}
+
+.auth-page[data-signup-audience="creator"] .auth-language-selector {
+  margin-top: 12px;
+}
+
+@media (max-width: 480px) {
+  main.auth-page[data-signup-audience="creator"] .auth-panel .auth-mark img {
+    width: min(96px, 26vw);
+  }
+
+  main.auth-page[data-signup-audience="creator"] .auth-panel .auth-account-type-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .auth-page[data-signup-audience="creator"] .auth-account-type-option {
+    padding: 10px 12px;
+  }
+}
+
+@media (max-width: 380px) {
+  main.auth-page[data-signup-audience="creator"] .auth-panel .auth-mark img {
+    width: min(72px, 22vw);
+  }
+
+  .auth-page[data-signup-audience="creator"] .mdb-creator-signup-intro {
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  main.auth-page[data-signup-audience="creator"] .auth-panel .auth-account-type-help {
+    display: none;
+  }
+}

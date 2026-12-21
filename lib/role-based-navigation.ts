@@ -164,6 +164,7 @@ export const LISTENER_NAV_VIEWS = [
     "Home",
     "Marketplace",
     "Podcasts",
+    "Mixtapes",
     "Ringtone Marketplace",
     "My Purchased Ringtones",
     "Favorite Ringtones",

@@ -132,7 +132,7 @@ export function PlatformControlCenter({
                     <p>{t("platformControlCenter.subtitle")}</p>
                     <small>{t("platformControlCenter.lastRefreshed", { time: snapshot?.checkedAt ? formatWhen(snapshot.checkedAt) : t("platformControlCenter.notLoadedYet") })}</small>
                 </div>
-                <button onClick={() => void loadSnapshot()} type="button" disabled={loading}>
+                <button className="mdb-action-btn mdb-action-btn--secondary" onClick={() => void loadSnapshot()} type="button" disabled={loading}>
                     <RefreshCw size={15}/>
                     {loading ? t("platformControlCenter.refreshing") : t("platformControlCenter.refreshDashboard")}
                 </button>

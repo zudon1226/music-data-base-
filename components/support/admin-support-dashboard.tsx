@@ -199,7 +199,7 @@ export function AdminSupportDashboard({ userId, accessToken }: AdminSupportDashb
                         <option key={severity} value={severity}>{severity}</option>
                     ))}
                 </select>
-                <button disabled={loading} onClick={() => void loadTickets()} type="button">{t("common.refresh")}</button>
+                <button className="mdb-action-btn mdb-action-btn--secondary" disabled={loading} onClick={() => void loadTickets()} type="button">{t("common.refresh")}</button>
             </div>
 
             <div className="support-admin-grid">
@@ -241,7 +241,7 @@ export function AdminSupportDashboard({ userId, accessToken }: AdminSupportDashb
                             <div><dt>{t("support.diagSubmitted")}</dt><dd>{formatWhen(selected.createdAt)}</dd></div>
                         </dl>
                         {selected.screenshotPath ? (
-                            <button onClick={() => void openScreenshot(selected)} type="button">
+                            <button className="mdb-action-btn mdb-action-btn--secondary" onClick={() => void openScreenshot(selected)} type="button">
                                 {t("support.viewScreenshot")}
                             </button>
                         ) : null}
@@ -271,7 +271,7 @@ export function AdminSupportDashboard({ userId, accessToken }: AdminSupportDashb
                                 value={adminNotesDraft}
                             />
                         </label>
-                        <button disabled={saving} onClick={() => void saveTicket()} type="button">
+                        <button className="mdb-action-btn mdb-action-btn--primary" disabled={saving} onClick={() => void saveTicket()} type="button">
                             {saving ? t("common.working") : t("support.adminSave")}
                         </button>
                     </article>

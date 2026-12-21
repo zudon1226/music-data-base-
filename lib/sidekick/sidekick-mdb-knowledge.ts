@@ -101,7 +101,7 @@ function buildAuthoritativeFacts() {
         "## Platform overview",
         "- Product name: Music Data Base (MDB).",
         "- Accounts use Supabase authentication (email sign-in). Signup can include account types: Listener, Artist, Producer, or combined Artist & Producer.",
-        "- Founding beta signup may require a single-use invite code; approval may be pending before full access.",
+        "- Signup does not require an invite code for Listener, Artist, Producer, or Podcaster accounts; Podcaster publishing waits for admin approval.",
         "- Main listener areas include Home, Marketplace, Library (saved music), Liked, Following, Recently Played, Queue, Playlists, and Profile.",
         "- Creator areas include Artist Studio (artist uploads and analytics) and Producer Studio (producer uploads and analytics).",
         "- Sidekick is available only to signed-in users inside the app; it explains MDB—it does not execute actions for the user.",

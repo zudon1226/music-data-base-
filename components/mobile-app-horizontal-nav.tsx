@@ -18,6 +18,7 @@ import {
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import {
     createDesktopNavHandler,
+    isFixedLabelNavView,
     listVisibleMobileNavItems,
     mobileNavShortLabel,
     type DesktopNavAccessContext,
@@ -31,6 +32,7 @@ const MOBILE_NAV_ICONS: Partial<Record<DesktopNavView, ReactNode>> = {
     Home: <Home size={16} aria-hidden="true" />,
     Marketplace: <Disc3 size={16} aria-hidden="true" />,
     Podcasts: <Mic2 size={16} aria-hidden="true" />,
+    Mixtapes: <Disc3 size={16} aria-hidden="true" />,
     Sales: <Upload size={16} aria-hidden="true" />,
     Library: <BookOpen size={16} aria-hidden="true" />,
     Liked: <Heart size={16} aria-hidden="true" />,
@@ -72,7 +74,7 @@ export function MobileAppHorizontalNav({
 
     const items = useMemo(() => {
         return listVisibleMobileNavItems(access).map((item) => {
-            const fullLabel = item.view === "Podcasts" || item.view === "Podcast Studio"
+            const fullLabel = isFixedLabelNavView(item.view)
                 ? item.view
                 : t(DESKTOP_NAV_TRANSLATION_KEYS[item.view]);
             return {

@@ -23,6 +23,7 @@ import {
 import { useMemo, type ReactNode } from "react";
 import {
     createDesktopNavHandler,
+    isFixedLabelNavView,
     listVisibleDesktopNavItems,
     type DesktopNavAccessContext,
     type DesktopNavBlockReason,
@@ -36,6 +37,7 @@ const DESKTOP_NAV_ICONS: Record<DesktopNavView, ReactNode> = {
     Home: <Home size={17}/>,
     Marketplace: <Disc3 size={17}/>,
     Podcasts: <Mic2 size={17}/>,
+    Mixtapes: <Disc3 size={17}/>,
     Sales: <Upload size={17}/>,
     "License History": <BookOpen size={17}/>,
     Trending: <Zap size={17}/>,
@@ -88,7 +90,7 @@ export function DesktopAppSidebarNav({
         const visibleItems = listVisibleDesktopNavItems(access);
         return visibleItems.map((item) => ({
             view: item.view,
-            label: item.view === "Podcasts" || item.view === "Podcast Studio"
+            label: isFixedLabelNavView(item.view)
                 ? item.view
                 : t(DESKTOP_NAV_TRANSLATION_KEYS[item.view]),
         }));

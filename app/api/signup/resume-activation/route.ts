@@ -26,14 +26,12 @@ export async function POST(request: Request) {
         const supabase = getSupabaseServerClient();
         const userLookup = await supabase.auth.admin.getUserById(userId);
         const email = userLookup.data.user?.email || "";
-        const inviteCode = typeof body.inviteCode === "string" ? body.inviteCode.trim() : "";
         const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
 
         const result = await resumeSignupAccountActivation({
             supabase,
             userId,
             email,
-            inviteCode: inviteCode || undefined,
             displayName: displayName || undefined,
         });
 
