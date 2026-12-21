@@ -84,14 +84,6 @@ main.auth-page[data-signup-audience] .auth-panel .auth-form input:not([type="che
   color: transparent;
 }
 
-.mdb-creator-signup-roles {
-  margin: 0;
-  color: #ffd95a;
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-}
-
 .mdb-creator-signup-subtitle {
   margin: 0;
   color: #c9d4cc;
@@ -99,15 +91,29 @@ main.auth-page[data-signup-audience] .auth-panel .auth-form input:not([type="che
   line-height: 1.45;
 }
 
-.mdb-creator-signup-steps {
-  list-style: none;
-  display: grid;
-  gap: 8px;
-  margin: 6px 0 0;
+.mdb-creator-signup-steps-panel {
+  margin: 16px 0 4px;
   padding: 12px;
   border-radius: 12px;
   border: 1px solid rgba(57, 255, 136, 0.18);
   background: rgba(3, 8, 5, 0.55);
+}
+
+.mdb-creator-signup-steps-title {
+  margin: 0 0 10px;
+  color: #39ff88;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.mdb-creator-signup-steps {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
   text-align: left;
 }
 
@@ -135,26 +141,82 @@ main.auth-page[data-signup-audience] .auth-panel .auth-form input:not([type="che
 
 /* ---------- Creator type cards ---------- */
 
+main.auth-page[data-signup-audience="creator"] .auth-panel .auth-account-type {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 4px;
+}
+
+main.auth-page[data-signup-audience="creator"] .auth-panel .auth-account-type legend {
+  margin: 0 0 2px;
+  color: #ffd95a;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+main.auth-page[data-signup-audience="creator"] .auth-panel .auth-account-type-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
 .auth-page[data-signup-audience="creator"] .auth-account-type-option {
+  position: relative;
   align-items: flex-start;
+  gap: 10px;
   min-height: 64px;
-  padding: 10px 12px;
-  border-color: rgba(212, 175, 55, 0.3);
+  padding: 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(212, 175, 55, 0.35);
   background: rgba(3, 8, 5, 0.7);
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+main.auth-page[data-signup-audience="creator"] .auth-panel .auth-account-type-option {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 10px;
 }
 
 .auth-page[data-signup-audience="creator"] .auth-account-type-option:last-child:nth-child(odd) {
   grid-column: auto;
 }
 
-.auth-page[data-signup-audience="creator"] .auth-account-type-option.is-selected {
-  border-color: #ffd95a;
-  box-shadow: inset 0 0 0 1px rgba(255, 217, 90, 0.6), 0 0 18px rgba(212, 175, 55, 0.2);
+.auth-page[data-signup-audience="creator"] .auth-account-type-option:hover {
+  border-color: rgba(255, 217, 90, 0.75);
 }
 
-.auth-page[data-signup-audience="creator"] .auth-account-type-option input {
-  margin-top: 2px;
+main.auth-page[data-signup-audience="creator"] .auth-panel .auth-account-type-option.is-selected {
+  border-color: #ffd95a;
+  background: linear-gradient(160deg, rgba(255, 217, 90, 0.2), rgba(212, 175, 55, 0.07) 70%), rgba(3, 8, 5, 0.85);
+  box-shadow: inset 0 0 0 1px rgba(255, 217, 90, 0.7), 0 0 22px rgba(212, 175, 55, 0.28);
+}
+
+.auth-page[data-signup-audience="creator"] .auth-account-type-option.is-selected::after {
+  content: "✓" / "";
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ffe27a 0%, #e2b33c 48%, #b8861d 100%);
+  color: #1a1200;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+main.auth-page[data-signup-audience="creator"] .auth-panel .auth-account-type-option input {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  margin: 1px 0 0;
   accent-color: #e2b33c;
+  cursor: pointer;
 }
 
 .mdb-creator-type-text {
@@ -164,9 +226,14 @@ main.auth-page[data-signup-audience] .auth-panel .auth-form input:not([type="che
 }
 
 .auth-page[data-signup-audience="creator"] .mdb-creator-type-text strong {
-  color: #ffd95a;
-  font-size: 14px;
+  padding-right: 28px;
+  color: #ffffff;
+  font-size: 15px;
   font-weight: 900;
+}
+
+.auth-page[data-signup-audience="creator"] .auth-account-type-option.is-selected .mdb-creator-type-text strong {
+  color: #ffd95a;
 }
 
 .auth-page[data-signup-audience="creator"] .mdb-creator-type-text small {
@@ -204,8 +271,36 @@ main.auth-page[data-signup-audience] .auth-panel .auth-form input:not([type="che
   outline-offset: 2px;
 }
 
+.auth-page[data-signup-audience="creator"] .auth-language-selector {
+  margin-top: 12px;
+}
+
 @media (max-width: 480px) {
-  .auth-page[data-signup-audience="creator"] .auth-account-type-grid {
+  main.auth-page[data-signup-audience="creator"] .auth-panel .auth-mark img {
+    width: min(96px, 26vw);
+  }
+
+  main.auth-page[data-signup-audience="creator"] .auth-panel .auth-account-type-grid {
     grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .auth-page[data-signup-audience="creator"] .auth-account-type-option {
+    padding: 10px 12px;
+  }
+}
+
+@media (max-width: 380px) {
+  main.auth-page[data-signup-audience="creator"] .auth-panel .auth-mark img {
+    width: min(72px, 22vw);
+  }
+
+  .auth-page[data-signup-audience="creator"] .mdb-creator-signup-intro {
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  main.auth-page[data-signup-audience="creator"] .auth-panel .auth-account-type-help {
+    display: none;
   }
 }

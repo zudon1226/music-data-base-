@@ -89,11 +89,11 @@ import { MobileAppHorizontalNav } from "../components/mobile-app-horizontal-nav"
 import { MobileContentActionSheet } from "../components/mobile-content-action-sheet";
 import { SidekickShell } from "../components/sidekick/sidekick-shell";
 import { MdbPublicEntryHub } from "../components/public-beta/mdb-public-entry";
-import { CreatorSignupIntro } from "../components/public-beta/creator-signup-intro";
+import { CreatorSignupIntro, CreatorSignupSteps } from "../components/public-beta/creator-signup-intro";
 import {
     CREATOR_SIGNUP_ACCOUNT_TYPES,
     CREATOR_SIGNUP_TYPE_DETAILS,
-    DEFAULT_CREATOR_SIGNUP_ACCOUNT_TYPE,
+    CREATOR_SIGNUP_TYPE_LEGEND,
     LISTENER_SIGNUP_SUBTITLE,
     resolveAudienceSignupAccountType,
     type SignupAudience,
@@ -4361,6 +4361,10 @@ function PageContent({
     const [authAcceptTerms, setAuthAcceptTerms] = useState(false);
     const [authAcceptPrivacy, setAuthAcceptPrivacy] = useState(false);
     const [authAcceptCreatorUpload, setAuthAcceptCreatorUpload] = useState(false);
+    useEffect(() => {
+        if (publicEntryView === "auth")
+            window.scrollTo({ top: 0, left: 0 });
+    }, [publicEntryView, authSignupAudience]);
     const [foundingAccess, setFoundingAccess] = useState<FoundingAccessState | null>(null);
     const [foundingAccessLoading, setFoundingAccessLoading] = useState(false);
     const [foundingAccessReady, setFoundingAccessReady] = useState(false);
@@ -19472,7 +19476,8 @@ function PageContent({
                     setPublicEntryView("auth");
                     setAuthMode("signup");
                     setAuthSignupAudience("creator");
-                    setAuthAccountType("artist");
+                    setAuthAccountType("listener");
+                    setAuthAcceptCreatorUpload(false);
                     setAuthMessage("");
                 }}
                 onLogin={() => {
@@ -19491,6 +19496,7 @@ function PageContent({
                 }}
             /></div>);
         }
+        const creatorSignupView = authMode === "signup" && authCredentialView !== "forgot" && authSignupAudience === "creator";
         return (<main
         className="auth-page"
         data-login-render-phase={loginRenderPhase}
@@ -19518,7 +19524,7 @@ function PageContent({
             Back to home
           </button>
 
-          {authMode === "signup" && authCredentialView !== "forgot" && authSignupAudience === "creator" ? (<CreatorSignupIntro/>) : (<div className="auth-copy">
+          {creatorSignupView ? (<CreatorSignupIntro/>) : (<div className="auth-copy">
             <h1>{authCredentialView === "forgot"
                 ? t("auth.forgotPasswordTitle")
                 : authMode === "signup"
@@ -19531,7 +19537,7 @@ function PageContent({
                     : t("auth.signupSubtitle")}</p>
           </div>)}
 
-          <LanguageSelector compact className="auth-language-selector"/>
+          {!creatorSignupView && <LanguageSelector compact className="auth-language-selector"/>}
 
           {authCredentialView === "forgot" ? (<form className="auth-form" onSubmit={(event) => void handleForgotPasswordSubmit(event)}>
             <label>
@@ -19550,16 +19556,11 @@ function PageContent({
             onSubmit={(event) => void handleAuthSubmit(event)}
             aria-busy={authBusy}
           >
-            {authMode === "signup" && (<label>
-                <span>{t("auth.name")}</span>
-                <input name="name" value={authName} onChange={(event) => setAuthName(event.target.value)} placeholder={t("auth.namePlaceholder")}/>
-              </label>)}
-
             {authMode === "signup" && authSignupAudience === "creator" && (
-              <fieldset className="auth-account-type" data-signup-account-type="true">
-                <legend>Creator type</legend>
-                <p className="auth-account-type-help">{t("auth.accountTypeHelp")}</p>
-                <div className="auth-account-type-grid" role="radiogroup" aria-label="Creator type">
+              <fieldset className="auth-account-type" data-signup-account-type="true" aria-describedby="signup-account-type-help">
+                <legend>{CREATOR_SIGNUP_TYPE_LEGEND}</legend>
+                <p className="auth-account-type-help" id="signup-account-type-help">{t("auth.accountTypeHelp")}</p>
+                <div className="auth-account-type-grid" role="radiogroup" aria-label={CREATOR_SIGNUP_TYPE_LEGEND} aria-required="true">
                   {CREATOR_SIGNUP_ACCOUNT_TYPES.map((type) => {
                     const selected = authAccountType === type;
                     const optionId = `signup-account-type-${type}`;
@@ -19576,6 +19577,7 @@ function PageContent({
                           name="accountType"
                           value={type}
                           checked={selected}
+                          required
                           onChange={() => setAuthAccountType(type)}
                         />
                         <span className="mdb-creator-type-text">
@@ -19588,6 +19590,11 @@ function PageContent({
                 </div>
               </fieldset>
             )}
+
+            {authMode === "signup" && (<label>
+                <span>{t("auth.name")}</span>
+                <input name="name" value={authName} onChange={(event) => setAuthName(event.target.value)} placeholder={t("auth.namePlaceholder")}/>
+              </label>)}
 
             <label>
               <span>{t("auth.email")}</span>
@@ -19671,6 +19678,11 @@ function PageContent({
             </button>
           </form>)}
 
+          {creatorSignupView && (<>
+              <CreatorSignupSteps/>
+              <LanguageSelector compact className="auth-language-selector"/>
+            </>)}
+
           {authMode === "signup" && authCredentialView !== "forgot" && (<button
               type="button"
               className="mdb-signup-audience-switch"
@@ -19678,7 +19690,7 @@ function PageContent({
               onClick={() => {
                   const nextAudience: SignupAudience = authSignupAudience === "creator" ? "listener" : "creator";
                   setAuthSignupAudience(nextAudience);
-                  setAuthAccountType(nextAudience === "creator" ? DEFAULT_CREATOR_SIGNUP_ACCOUNT_TYPE : "listener");
+                  setAuthAccountType("listener");
                   setAuthAcceptCreatorUpload(false);
                   setAuthMessage("");
               }}

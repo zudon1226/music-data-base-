@@ -12,8 +12,6 @@ export const CREATOR_SIGNUP_ACCOUNT_TYPES = ["artist", "producer", "artist_produ
 
 export type CreatorSignupAccountType = (typeof CREATOR_SIGNUP_ACCOUNT_TYPES)[number];
 
-export const DEFAULT_CREATOR_SIGNUP_ACCOUNT_TYPE: CreatorSignupAccountType = "artist";
-
 export const CREATOR_SIGNUP_TYPE_DETAILS: Record<CreatorSignupAccountType, { label: string; description: string }> = {
     artist: { label: "Artist", description: "Upload songs, albums and music videos to your Artist studio." },
     producer: { label: "Producer", description: "Upload beats and instrumentals to your Producer studio." },
@@ -31,7 +29,9 @@ export const CREATOR_SIGNUP_STEPS = [
 export const CREATOR_SIGNUP_TITLE = "Creator Registration";
 export const CREATOR_SIGNUP_KICKER = "MDB PUBLIC BETA";
 export const CREATOR_SIGNUP_SUBTITLE =
-    "For artists, producers and podcasters. No invite code required. Creator accounts are free during the beta; paid sales and payouts stay off until launch.";
+    "Free during the beta. No invite code required; paid sales and payouts stay off until launch.";
+export const CREATOR_SIGNUP_TYPE_LEGEND = "Choose your creator type";
+export const CREATOR_SIGNUP_STEPS_TITLE = "How creator onboarding works";
 export const LISTENER_SIGNUP_SUBTITLE =
     "Create a free Listener account to stream music, videos, podcasts and ringtones. No invite code required — confirm your email to activate it.";
 
@@ -42,6 +42,8 @@ export function isCreatorSignupAccountType(value: unknown): value is CreatorSign
 /**
  * Account type a signup form is allowed to submit. Listener signup is always Listener;
  * creator signup only accepts the four creator types. Anything else returns null.
+ * Creator registration opens with the Listener default still selected, so it returns null
+ * until the applicant picks a creator type.
  */
 export function resolveAudienceSignupAccountType(audience: SignupAudience, selected: unknown): SignupAccountType | null {
     if (audience === "listener") return "listener";
