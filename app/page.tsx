@@ -213,6 +213,11 @@ import {
     shouldShowCreatorStudioEntry,
 } from "../lib/creator-studio-entry";
 import {
+    buildCopyrightClaimEvidence,
+    mapDbCopyrightClaimRow,
+} from "../lib/copyright-claims-bridge";
+import { RightsHolderAuthorizationsPanel } from "../components/dashboard/rights-holder-authorizations-panel";
+import {
     evaluateDesktopNavAccess,
     shouldShowArtistDashboardControl,
     shouldShowProducerDashboardControl,
@@ -585,7 +590,7 @@ type ModerationReport = {
 type CopyrightClaim = {
     id: string;
     itemId: string;
-    itemType: Extract<ModerationItemType, "song" | "video" | "album" | "beat">;
+    itemType: Extract<ModerationItemType, "song" | "video" | "album" | "beat"> | "mixtape";
     itemTitle: string;
     claimantId: string;
     claimantName: string;
@@ -5579,33 +5584,83 @@ function PageContent({
         setModerationReports((previous) => previous.map((report) => report.id === reportId ? { ...report, status, updatedAt: new Date().toISOString() } : report));
         showToast(`Moderation status updated to ${status.replace("_", " ")}.`, status === "removed" || status === "takedown_pending" ? "success" : "info");
     }
-    function createCopyrightClaim(itemType: CopyrightClaim["itemType"], itemId: string, itemTitle: string, creatorName: string) {
-        if (!user?.id) {
+    async function refreshCopyrightClaimsFromServer() {
+        if (!accountUserId || !authSession?.access_token) return;
+        try {
+            const response = await desktopActionFetch(`/api/copyright/claims?userId=${encodeURIComponent(accountUserId)}`, {
+                method: "GET",
+                headers: { Authorization: `Bearer ${authSession.access_token}` },
+            });
+            const payload = await response.json().catch(() => ({})) as { claims?: Record<string, unknown>[] };
+            if (!response.ok || !Array.isArray(payload.claims)) return;
+            setCopyrightClaims(payload.claims.map((row) => mapDbCopyrightClaimRow(row)));
+        }
+        catch {
+            // Trust panel falls back to empty queue when API migrations are not applied yet.
+        }
+    }
+    async function createCopyrightClaim(itemType: CopyrightClaim["itemType"], itemId: string, itemTitle: string, creatorName: string) {
+        if (!user?.id || !accountUserId || !authSession?.access_token) {
             showToast("Log in before filing a claim.", "error");
             return;
         }
-        const now = new Date().toISOString();
-        const claim: CopyrightClaim = {
-            id: createToastId(),
-            itemId,
-            itemType,
-            itemTitle,
-            claimantId: user.id,
-            claimantName: getCurrentUserDisplayName(),
-            creatorName: creatorName || "Unknown creator",
-            evidenceNotes: "Rights review requested from the in-app trust queue.",
-            status: "open",
-            createdAt: now,
-            updatedAt: now,
-        };
-        setCopyrightClaims((previous) => [claim, ...previous].slice(0, 100));
-        const notificationType: PlatformNotification["itemType"] | undefined = itemType === "beat" ? undefined : itemType;
-        pushNotification("Copyright claim filed", `${itemTitle} needs rights review.`, notificationType, itemId);
-        showToast("Copyright claim filed.", "success");
+        try {
+            const evidence = buildCopyrightClaimEvidence({
+                itemTitle,
+                creatorName: creatorName || "Unknown creator",
+            });
+            const response = await desktopActionFetch("/api/copyright/claims", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    userId: accountUserId,
+                    accessToken: authSession.access_token,
+                    contentType: itemType,
+                    contentId: itemId,
+                    status: "open",
+                    evidence,
+                }),
+            });
+            const payload = await response.json().catch(() => ({})) as { claim?: Record<string, unknown>; error?: string };
+            if (!response.ok || !payload.claim) {
+                throw new Error(payload.error || "Copyright claim could not be filed.");
+            }
+            const mapped = mapDbCopyrightClaimRow(payload.claim, { itemTitle, creatorName, claimantName: getCurrentUserDisplayName() });
+            setCopyrightClaims((previous) => [mapped, ...previous].slice(0, 100));
+            const notificationType: PlatformNotification["itemType"] | undefined = itemType === "beat" || itemType === "mixtape" ? undefined : itemType;
+            pushNotification("Copyright claim filed", `${itemTitle} needs rights review.`, notificationType, itemId);
+            showToast("Copyright claim filed.", "success");
+        }
+        catch (claimError) {
+            showToast(claimError instanceof Error ? claimError.message : "Copyright claim could not be filed.", "error");
+        }
     }
-    function updateCopyrightClaimStatus(claimId: string, status: CopyrightClaim["status"]) {
-        setCopyrightClaims((previous) => previous.map((claim) => claim.id === claimId ? { ...claim, status, updatedAt: new Date().toISOString() } : claim));
-        showToast(`Claim marked ${status}.`, status === "resolved" ? "success" : "info");
+    async function updateCopyrightClaimStatus(claimId: string, status: CopyrightClaim["status"]) {
+        if (!accountUserId || !authSession?.access_token) {
+            showToast("Admin session required.", "error");
+            return;
+        }
+        try {
+            const response = await desktopActionFetch(`/api/copyright/claims/${claimId}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    userId: accountUserId,
+                    accessToken: authSession.access_token,
+                    status,
+                }),
+            });
+            const payload = await response.json().catch(() => ({})) as { claim?: Record<string, unknown>; error?: string };
+            if (!response.ok || !payload.claim) {
+                throw new Error(payload.error || "Claim review update failed.");
+            }
+            const mapped = mapDbCopyrightClaimRow(payload.claim);
+            setCopyrightClaims((previous) => previous.map((claim) => claim.id === claimId ? mapped : claim));
+            showToast(`Claim marked ${status}.`, status === "resolved" ? "success" : "info");
+        }
+        catch (reviewError) {
+            showToast(reviewError instanceof Error ? reviewError.message : "Claim review update failed.", "error");
+        }
     }
     async function blockUserFoundation(blockedUserId: string, blockedUserName: string, reason = "Blocked from Music Data Base") {
         if (!user?.id) {
@@ -6679,7 +6734,7 @@ function PageContent({
             const savedComments = readJson<Record<string, ContentComment[]> | null>(STORAGE_KEYS.comments, null);
             const savedVerifications = readJson<VerificationState | null>(STORAGE_KEYS.verifications, null);
             const savedModerationReports = readJson<ModerationReport[] | null>(STORAGE_KEYS.moderationReports, null);
-            const savedCopyrightClaims = readJson<CopyrightClaim[] | null>(STORAGE_KEYS.copyrightClaims, null);
+            const savedCopyrightClaims = null as CopyrightClaim[] | null;
             const savedVerificationRequests = readJson<VerificationReviewRequest[] | null>(STORAGE_KEYS.verificationRequests, null);
             const savedSupportTickets = readJson<SupportTicket[] | null>(STORAGE_KEYS.supportTickets, null);
             const savedPlatformIncidents = readJson<PlatformIncident[] | null>(STORAGE_KEYS.platformIncidents, null);
@@ -6814,7 +6869,8 @@ function PageContent({
     useEffect(() => {
         if (!isAuthenticated || !authReady || !accountRolesReady || !accountUserId) return;
         void refreshTrustPreferencesFromServer();
-    }, [isAuthenticated, authReady, accountRolesReady, accountUserId]);
+        void refreshCopyrightClaimsFromServer();
+    }, [isAuthenticated, authReady, accountRolesReady, accountUserId, authSession?.access_token]);
     const reloadFoundingAccess = useCallback(async (userIdOverride = "", tokenOverride = "") => {
         const userId = userIdOverride || accountUserIdRef.current || "";
         const token = tokenOverride || authSessionRef.current?.access_token || "";
@@ -8194,7 +8250,7 @@ function PageContent({
     const commentStorageSnapshot = useMemo(() => JSON.stringify(commentsByItem), [commentsByItem]);
     const verificationStorageSnapshot = useMemo(() => JSON.stringify(verificationState), [verificationState]);
     const moderationReportStorageSnapshot = useMemo(() => JSON.stringify(moderationReports.slice(0, 100)), [moderationReports]);
-    const copyrightClaimStorageSnapshot = useMemo(() => JSON.stringify(copyrightClaims.slice(0, 100)), [copyrightClaims]);
+    const copyrightClaimStorageSnapshot = useMemo(() => "", [copyrightClaims]);
     const verificationRequestStorageSnapshot = useMemo(() => JSON.stringify(verificationRequests.slice(0, 100)), [verificationRequests]);
     const supportTicketStorageSnapshot = useMemo(() => JSON.stringify(supportTickets.slice(0, 100)), [supportTickets]);
     const platformIncidentStorageSnapshot = useMemo(() => JSON.stringify(platformIncidents.slice(0, 50)), [platformIncidents]);
@@ -22895,6 +22951,14 @@ function PageContent({
               </button>
             </div>
 
+            {accountUserId && authSession?.access_token ? (
+                <RightsHolderAuthorizationsPanel
+                    userId={accountUserId}
+                    accessToken={authSession.access_token}
+                    fetcher={(path, init) => desktopActionFetch(path, init)}
+                />
+            ) : null}
+
             {accountUserId ? (
                 <>
                     <CreatorInsightsPanel userId={accountUserId} fetchFn={desktopActionFetch} />
@@ -23181,6 +23245,14 @@ function PageContent({
                 Open Podcast Studio
               </button>
             </div>
+
+            {accountUserId && authSession?.access_token ? (
+                <RightsHolderAuthorizationsPanel
+                    userId={accountUserId}
+                    accessToken={authSession.access_token}
+                    fetcher={(path, init) => desktopActionFetch(path, init)}
+                />
+            ) : null}
 
             <div className="dashboard-grid">
               <div>

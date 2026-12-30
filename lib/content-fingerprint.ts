@@ -78,3 +78,23 @@ export async function runFingerprintJob(
     }
     return runMockFingerprintJob(input);
 }
+
+export type ManualMatchCorrection = {
+    matchId: string;
+    resolution: "confirmed" | "rejected" | "unresolved";
+    note?: string;
+};
+
+/** Manual review only — does not confer legal authorization or ownership. */
+export function applyManualMatchCorrections(
+    matches: IdentificationMatch[],
+    corrections: ManualMatchCorrection[],
+) {
+    const byId = new Map(corrections.map((row) => [row.matchId, row]));
+    return matches.map((match, index) => {
+        const key = `${match.vendorTrackId}:${index}`;
+        const correction = byId.get(match.vendorTrackId) || byId.get(key);
+        if (!correction) return { match, resolution: "unresolved" as const };
+        return { match, resolution: correction.resolution, note: correction.note || "" };
+    });
+}
