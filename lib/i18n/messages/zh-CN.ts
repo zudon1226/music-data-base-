@@ -79,6 +79,8 @@ export const zhCNMessages: LocaleMessageDictionary = {
             profile: "个人资料",
             artistDashboard: "艺人控制台",
             producerDashboard: "制作人控制台",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "平台控制中心",
             artistProfile: "艺人资料",
             producerProfile: "制作人资料",

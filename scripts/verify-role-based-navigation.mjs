@@ -199,8 +199,11 @@ record("nav ignores profile-table elevation", roleLib.includes("hasArtistProfile
 record("page clears upload on destination nav", /function applyDesktopView[\s\S]*?setShowUpload\(false\)/.test(page));
 record("page waits for server roles", page.includes("accountRolesReady") && page.includes("rolesReady:"));
 record("upload APIs require creator role", read("app/api/upload-audio/route.ts").includes("requireCreatorUploadAccess")
-    && read("app/api/video-upload/route.ts").includes("requireCreatorUploadAccess")
+    && read("app/api/video-upload/route.ts").includes("requireVideoUploadAccess")
     && read("app/api/albums/create/route.ts").includes("requireCreatorUploadAccess"));
+record("creator studio entry navigation", read("lib/creator-studio-entry.ts").includes("shouldShowCreatorStudioEntry")
+    && read("app/page.tsx").includes("openCreatorStudioEntry")
+    && read("app/page.tsx").includes('data-creator-studio-entry="header"'));
 
 const listenerCaps = resolveNavCapabilities({ primaryRole: "listener" });
 const staleProfileCaps = resolveNavCapabilities({

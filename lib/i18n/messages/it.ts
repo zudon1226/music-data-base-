@@ -79,6 +79,8 @@ export const itMessages: LocaleMessageDictionary = {
             profile: "Profilo",
             artistDashboard: "Dashboard artista",
             producerDashboard: "Dashboard produttore",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Centro di controllo piattaforma",
             artistProfile: "Profilo artista",
             producerProfile: "Profilo produttore",

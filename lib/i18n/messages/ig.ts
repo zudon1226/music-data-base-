@@ -79,6 +79,8 @@ export const igMessages: LocaleMessageDictionary = {
             profile: "Profaịlụ",
             artistDashboard: "Dashbọọdụ Onye Egwu",
             producerDashboard: "Dashbọọdụ Onye Mmeputa",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Ebe Njikwa Ikpo Okwu",
             artistProfile: "Profaịlụ Onye Egwu",
             producerProfile: "Profaịlụ Onye Mmeputa",

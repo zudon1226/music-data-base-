@@ -79,6 +79,8 @@ export const thMessages: LocaleMessageDictionary = {
             profile: "โปรไฟล์",
             artistDashboard: "แดชบอร์ดศิลปิน",
             producerDashboard: "แดชบอร์ดโปรดิวเซอร์",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "ศูนย์ควบคุมแพลตฟอร์ม",
             artistProfile: "โปรไฟล์ศิลปิน",
             producerProfile: "โปรไฟล์โปรดิวเซอร์",

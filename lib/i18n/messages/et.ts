@@ -79,6 +79,8 @@ export const etMessages: LocaleMessageDictionary = {
             profile: "Profiil",
             artistDashboard: "Artisti töölaud",
             producerDashboard: "Produtsendi töölaud",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Platvormi juhtimiskeskus",
             artistProfile: "Artisti profiil",
             producerProfile: "Produtsendi profiil",

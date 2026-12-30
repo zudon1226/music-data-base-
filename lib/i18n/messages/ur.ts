@@ -79,6 +79,8 @@ export const urMessages: LocaleMessageDictionary = {
             profile: "پروفائل",
             artistDashboard: "فنکار ڈیش بورڈ",
             producerDashboard: "پروڈیوسر ڈیش بورڈ",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "پلیٹ فارم کنٹرول سینٹر",
             artistProfile: "فنکار پروفائل",
             producerProfile: "پروڈیوسر پروفائل",

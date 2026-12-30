@@ -79,6 +79,8 @@ export const noMessages: LocaleMessageDictionary = {
             profile: "Profil",
             artistDashboard: "Artistpanel",
             producerDashboard: "Produsentpanel",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Plattformkontrollsenter",
             artistProfile: "Artistprofil",
             producerProfile: "Produsentprofil",

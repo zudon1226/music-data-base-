@@ -5,6 +5,14 @@ import { requireCreatorUploadAccess } from "@/lib/resolved-account-role";
 import { safeRandomUUID } from "@/lib/safe-random-uuid";
 import { requireUploadAllowedForUserId, uploadLockJsonBody } from "@/lib/upload-lock-server";
 import { getSupabaseLibraryClient } from "@/lib/server-supabase";
+import { creditsFromLegacyFields } from "@/lib/producer-credits";
+import {
+    applyLegacyProducerFieldsFromCredits,
+    enrichProducerCreditsFromRegistry,
+    isProducerCreditsInsertError,
+    readProducerCreditsBody,
+    stripProducerCreditsColumn,
+} from "@/lib/producer-credits-server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const ALBUM_SELECT = "id,user_id,title,creator_name,owner_type,artist_name,artist_id,producer_name,producer_id,producer_profile_id,cover_url,category,release_date,created_at,updated_at";
@@ -118,7 +126,7 @@ export async function POST(request: Request) {
         if (!creatorName)
             return jsonResponse({ error: "Artist or producer name is required." }, 400);
         const now = new Date().toISOString();
-        const albumRow = {
+        const albumRow: Record<string, unknown> = {
             id: albumId,
             user_id: ownerId,
             title,
@@ -136,12 +144,35 @@ export async function POST(request: Request) {
             updated_at: now,
         };
         const supabase = getSupabaseServerClient();
+        const creditsParsed = readProducerCreditsBody(body as Record<string, unknown>);
+        if (!creditsParsed.ok) {
+            return jsonResponse({ error: creditsParsed.error }, 400);
+        }
+        let producerCredits = creditsParsed.credits;
+        if (producerCredits.length === 0) {
+            producerCredits = creditsFromLegacyFields(
+                ownerType === "producer" ? producerName || creatorName : "",
+                producerProfileId || producerId,
+            );
+        }
+        if (producerCredits.length > 0) {
+            producerCredits = await enrichProducerCreditsFromRegistry(supabase, producerCredits);
+            applyLegacyProducerFieldsFromCredits(albumRow, producerCredits);
+            if (ownerType === "producer") {
+                albumRow.producer_name = String(albumRow.producer || producerName || creatorName);
+            }
+        }
         const tableCheck = await supabase.from("albums").select("id", { count: "exact", head: true });
         if (tableCheck.error) {
             console.error("ALBUM INSERT ERROR", tableCheck.error);
             return jsonResponse({ error: `Albums table check failed: ${getErrorMessage(tableCheck.error)}` }, 500);
         }
-        const result = await supabase.from("albums").insert(albumRow).select(ALBUM_SELECT).single();
+        let result = await supabase.from("albums").insert(albumRow).select(ALBUM_SELECT).single();
+        if (result.error && isProducerCreditsInsertError(result.error)) {
+            const fallbackRow = { ...albumRow };
+            stripProducerCreditsColumn(fallbackRow);
+            result = await supabase.from("albums").insert(fallbackRow).select(ALBUM_SELECT).single();
+        }
         if (result.error || !result.data) {
             console.error("ALBUM INSERT ERROR", result.error);
             return jsonResponse({ error: getErrorMessage(result.error) }, 500);

@@ -1,0 +1,120 @@
+.mdb-producer-credits {
+  display: grid;
+  gap: 10px;
+  grid-column: 1 / -1;
+}
+
+.mdb-producer-credits-label {
+  font-weight: 800;
+  color: #f3f4f6;
+}
+
+.mdb-producer-credits-empty {
+  margin: 0;
+  font-size: 13px;
+  color: #9ca3af;
+}
+
+.mdb-producer-credits-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.mdb-producer-credits-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 200, 76, 0.35);
+  background: rgba(15, 15, 20, 0.65);
+}
+
+.mdb-producer-credits-badge {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #f5c84c;
+}
+
+.mdb-producer-credits-badge.external {
+  color: #a5b4fc;
+}
+
+.mdb-producer-credits-remove {
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  background: transparent;
+  color: #fecaca;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.mdb-producer-credits-add-registered label,
+.mdb-producer-credits-add-external label {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #d1d5db;
+  margin-bottom: 4px;
+}
+
+.mdb-producer-credits-add-registered input,
+.mdb-producer-credits-external-row input {
+  width: 100%;
+  min-height: 38px;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 200, 76, 0.4);
+  background: #0c0c10;
+  color: #f9fafb;
+  padding: 0 10px;
+}
+
+.mdb-producer-credits-suggestions {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  border: 1px solid rgba(245, 200, 76, 0.25);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.mdb-producer-credits-suggestions button {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 0;
+  background: #121218;
+  color: #f3f4f6;
+  cursor: pointer;
+}
+
+.mdb-producer-credits-suggestions button:hover {
+  background: rgba(245, 200, 76, 0.12);
+}
+
+.mdb-producer-credits-external-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.mdb-producer-credits-external-row button {
+  min-height: 38px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0 12px;
+  font-weight: 900;
+  background: linear-gradient(135deg, #f5c84c, #e6a82a);
+  color: #1a1200;
+  cursor: pointer;
+}

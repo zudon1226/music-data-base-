@@ -79,6 +79,8 @@ export const bnMessages: LocaleMessageDictionary = {
             profile: "প্রোফাইল",
             artistDashboard: "শিল্পী ড্যাশবোর্ড",
             producerDashboard: "প্রযোজক ড্যাশবোর্ড",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "প্ল্যাটফর্ম নিয়ন্ত্রণ কেন্দ্র",
             artistProfile: "শিল্পী প্রোফাইল",
             producerProfile: "প্রযোজক প্রোফাইল",

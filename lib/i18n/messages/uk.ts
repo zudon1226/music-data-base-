@@ -79,6 +79,8 @@ export const ukMessages: LocaleMessageDictionary = {
             profile: "Профіль",
             artistDashboard: "Панель артиста",
             producerDashboard: "Панель продюсера",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Центр керування платформою",
             artistProfile: "Профіль артиста",
             producerProfile: "Профіль продюсера",

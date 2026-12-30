@@ -79,6 +79,8 @@ export const filMessages: LocaleMessageDictionary = {
             profile: "Propayl",
             artistDashboard: "Panel ng Artista",
             producerDashboard: "Panel ng Tagagawa",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Sentro ng Kontrol ng Platform",
             artistProfile: "Propayl ng Artista",
             producerProfile: "Propayl ng Tagagawa",

@@ -1,6 +1,14 @@
 import { NextResponse } from "next/server";
 import { repairAuthUserMetadata } from "@/lib/sync-auth-user-metadata";
 import { safeRandomUUID } from "@/lib/safe-random-uuid";
+import { creditsFromLegacyFields } from "@/lib/producer-credits";
+import {
+    applyLegacyProducerFieldsFromCredits,
+    enrichProducerCreditsFromRegistry,
+    isProducerCreditsInsertError,
+    readProducerCreditsBody,
+    stripProducerCreditsColumn,
+} from "@/lib/producer-credits-server";
 import { getSessionTokensFromRecord, requireMatchingUserId, resolveRequestUserId } from "@/lib/request-auth";
 import {
     authorizeSaveAccountRoleChange,
@@ -308,7 +316,7 @@ export async function POST(request: Request) {
             if (!trustedAudio.ok) {
                 return jsonResponse({ error: trustedAudio.error }, 400);
             }
-            const row = {
+            const row: Record<string, unknown> = {
                 id: existingSongBeat?.id ? String(existingSongBeat.id) : (String(body.id || "").trim() || safeRandomUUID()),
                 song_id: songId,
                 producer_id: producerProfileId || null,
@@ -324,6 +332,19 @@ export async function POST(request: Request) {
                 exclusive_price: Math.max(0, Number(body.exclusivePrice) || 0),
                 split_percentage: Math.max(0, Math.min(100, Number(body.splitPercentage) || 0)),
             };
+            const creditsParsed = readProducerCreditsBody(body as Record<string, unknown>);
+            if (!creditsParsed.ok) {
+                return jsonResponse({ error: creditsParsed.error }, 400);
+            }
+            let producerCredits = creditsParsed.credits;
+            if (producerCredits.length === 0) {
+                producerCredits = creditsFromLegacyFields(producerName, producerProfileId);
+            }
+            if (producerCredits.length > 0) {
+                producerCredits = await enrichProducerCreditsFromRegistry(supabase, producerCredits);
+                applyLegacyProducerFieldsFromCredits(row, producerCredits);
+                row.producer_name = row.producer;
+            }
             const saveBeat = async (beatRow: Record<string, unknown>, selectColumns: string) => supabase
                 .from("producer_beats")
                 .upsert(beatRow, { onConflict: "song_id" })
@@ -336,6 +357,13 @@ export async function POST(request: Request) {
                 const fallbackRow: Record<string, unknown> = { ...row };
                 delete fallbackRow.category;
                 const fallback = await saveBeat(fallbackRow, "id,song_id,producer_id,producer_user_id,producer_name,title,cover_url,audio_url,storage_path,license,lease_price,exclusive_price,split_percentage,plays,likes,downloads,leases,payouts,created_at");
+                data = fallback.data;
+                error = fallback.error;
+            }
+            if (error && isProducerCreditsInsertError(error)) {
+                const fallbackRow: Record<string, unknown> = { ...row };
+                stripProducerCreditsColumn(fallbackRow);
+                const fallback = await saveBeat(fallbackRow, "id,song_id,producer_id,producer_user_id,producer_name,title,category,cover_url,audio_url,storage_path,license,lease_price,exclusive_price,split_percentage,plays,likes,downloads,leases,payouts,created_at");
                 data = fallback.data;
                 error = fallback.error;
             }

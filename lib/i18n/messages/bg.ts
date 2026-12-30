@@ -79,6 +79,8 @@ export const bgMessages: LocaleMessageDictionary = {
             profile: "Профил",
             artistDashboard: "Табло за артисти",
             producerDashboard: "Табло за продуценти",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Център за управление на платформата",
             artistProfile: "Профил на артист",
             producerProfile: "Профил на продуцент",

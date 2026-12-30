@@ -79,6 +79,8 @@ export const yoMessages: LocaleMessageDictionary = {
             profile: "Àkọrọ",
             artistDashboard: "Pánélà àwọn orin",
             producerDashboard: "Pánélà olòṣẹ̀-ẹ̀",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Ilé Ìṣẹ́ṣẹ̀ Ọ̀nà",
             artistProfile: "Àkọrọ àwọn orin",
             producerProfile: "Àkọrọ olòṣẹ̀-ẹ̀",

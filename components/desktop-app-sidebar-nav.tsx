@@ -72,6 +72,9 @@ type DesktopAppSidebarNavProps = {
     onOwnerRequired: () => void;
     onRingtoneCreatorRequired?: () => void;
     onRoleRequired?: (reason: DesktopNavBlockReason) => void;
+    showCreatorStudio?: boolean;
+    creatorStudioActive?: boolean;
+    onCreatorStudio?: () => void;
 };
 
 /** DESKTOP ONLY — sidebar buttons use the shared nav router and layout stack. */
@@ -82,6 +85,9 @@ export function DesktopAppSidebarNav({
     onOwnerRequired,
     onRingtoneCreatorRequired,
     onRoleRequired,
+    showCreatorStudio = false,
+    creatorStudioActive = false,
+    onCreatorStudio,
 }: DesktopAppSidebarNavProps) {
     const { t, locale } = useTranslation();
 
@@ -116,6 +122,19 @@ export function DesktopAppSidebarNav({
                 aria-label={t("nav.mainNavigation")}
                 data-locale={locale}
             >
+                {showCreatorStudio && onCreatorStudio ? (
+                    <button
+                        type="button"
+                        className={creatorStudioActive ? "active creator-studio-entry-btn" : "creator-studio-entry-btn"}
+                        title={t("nav.creatorStudio")}
+                        data-creator-studio-entry="sidebar"
+                        aria-current={creatorStudioActive ? "page" : undefined}
+                        onClick={onCreatorStudio}
+                    >
+                        <Upload size={17} aria-hidden="true"/>
+                        <span>{t("nav.creatorStudio")}</span>
+                    </button>
+                ) : null}
                 {localizedItems.map((item) => (
                     <button
                         key={`${locale}-${item.view}`}

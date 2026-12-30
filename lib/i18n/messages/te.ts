@@ -79,6 +79,8 @@ export const teMessages: LocaleMessageDictionary = {
             profile: "ప్రొఫైల్",
             artistDashboard: "కళాకారుని డాష్‌బోర్డ్",
             producerDashboard: "నిర్మాత డాష్‌బోర్డ్",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "ప్లాట్‌ఫారమ్ నియంత్రణ కేంద్రం",
             artistProfile: "కళాకారుని ప్రొఫైల్",
             producerProfile: "నిర్మాత ప్రొఫైల్",

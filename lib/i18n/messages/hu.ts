@@ -79,6 +79,8 @@ export const huMessages: LocaleMessageDictionary = {
             profile: "Profil",
             artistDashboard: "Előadói irányítópult",
             producerDashboard: "Producer irányítópult",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Platformvezérlő központ",
             artistProfile: "Előadói profil",
             producerProfile: "Producer profil",

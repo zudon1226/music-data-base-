@@ -79,6 +79,8 @@ export const ltMessages: LocaleMessageDictionary = {
             profile: "Profilis",
             artistDashboard: "Atlikėjo skydelis",
             producerDashboard: "Prodiuserio skydelis",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Platformos valdymo centras",
             artistProfile: "Atlikėjo profilis",
             producerProfile: "Prodiuserio profilis",

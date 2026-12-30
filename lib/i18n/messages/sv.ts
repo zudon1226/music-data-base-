@@ -79,6 +79,8 @@ export const svMessages: LocaleMessageDictionary = {
             profile: "Profil",
             artistDashboard: "Artistpanel",
             producerDashboard: "Producentpanel",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Plattformskontrollcenter",
             artistProfile: "Artistprofil",
             producerProfile: "Producentprofil",

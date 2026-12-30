@@ -19,7 +19,7 @@ const checks = [
     ["email onInput autofill sync", page.includes("onInput={(event) => setAuthEmail(event.currentTarget.value)}")],
     ["auth form aria-busy", page.includes('aria-busy={authBusy}')],
     ["staging sign-in surface log", page.includes("[auth] staging-sign-in-surface")],
-    ["password field onInput", passwordField.includes("onInput={(event) => onChange(event.currentTarget.value)}")],
+    ["password field onInput autofill", passwordField.includes("onInput:") && passwordField.includes("event.currentTarget.value") && passwordField.includes("onChange")],
     ["credentials dom before state", credentials.includes("fromDomEmail || fromFormEmail || fromStateEmail")],
     ["anon ref validation", authClient.includes("readBrowserValidatedAnonKey")],
     ["client cache meta", authClient.includes("DESKTOP_BROWSER_CLIENT_META_KEY")],

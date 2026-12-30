@@ -79,6 +79,8 @@ export const swMessages: LocaleMessageDictionary = {
             profile: "Wasifu",
             artistDashboard: "Dashibodi ya Msanii",
             producerDashboard: "Dashibodi ya Mtayarishaji",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Kituo cha Udhibiti wa Jukwaa",
             artistProfile: "Wasifu wa Msanii",
             producerProfile: "Wasifu wa Mtayarishaji",

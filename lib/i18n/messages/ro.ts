@@ -79,6 +79,8 @@ export const roMessages: LocaleMessageDictionary = {
             profile: "Profil",
             artistDashboard: "Panou artist",
             producerDashboard: "Panou producător",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Centru de control platformă",
             artistProfile: "Profil artist",
             producerProfile: "Profil producător",

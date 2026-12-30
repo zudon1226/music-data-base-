@@ -48,6 +48,8 @@ export const enMessages = {
         profile: "Profile",
         artistDashboard: "Artist Studio",
         producerDashboard: "Producer Studio",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
         platformControlCenter: "Platform Control Center",
         artistProfile: "Artist Profile",
         producerProfile: "Producer Profile",

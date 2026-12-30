@@ -79,6 +79,8 @@ export const guMessages: LocaleMessageDictionary = {
             profile: "પ્રોફાઇલ",
             artistDashboard: "કલાકાર ડૈશબોર્ડ",
             producerDashboard: "નિર્માતા ડૈશબોર્ડ",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "પ્લેટફ઼ૉર્મ નિયંત્રણ કેંદ્ર",
             artistProfile: "કલાકાર પ્રોફ઼ાઇલ",
             producerProfile: "નિર્માતા પ્રોફ઼ાઇલ",

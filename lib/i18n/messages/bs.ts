@@ -79,6 +79,8 @@ export const bsMessages: LocaleMessageDictionary = {
             profile: "Profil",
             artistDashboard: "Panel izvođača",
             producerDashboard: "Panel producenta",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Kontrolni centar platforme",
             artistProfile: "Profil izvođača",
             producerProfile: "Profil producenta",

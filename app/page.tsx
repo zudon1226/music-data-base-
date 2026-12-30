@@ -53,6 +53,21 @@ import { CreatorUploadAgreementAcceptanceControl } from "../components/legal/cre
 import { SignupLegalAcceptance, buildSignupLegalAcceptances } from "../components/legal/signup-legal-acceptance";
 import { CreatorUploadAgreementSubmitNotice } from "../components/upload/creator-upload-agreement-submit-notice";
 import { CreatorUploadAgreementUploadError } from "../components/upload/creator-upload-agreement-upload-error";
+import { ProducerCreditsField } from "../components/upload/producer-credits-field";
+import {
+    creditsFromLegacyFields,
+    formatProducerCreditsLabel,
+    parseProducerCreditsFromRow,
+    type ProducerCreditEntry,
+} from "../lib/producer-credits";
+import {
+    BEAT_UPLOAD_GENRE_OPTIONS,
+    CORE_MUSIC_GENRE_OPTIONS,
+    SONG_VIDEO_UPLOAD_GENRE_OPTIONS,
+    UPLOAD_CONTENT_KIND_OPTIONS,
+    buildUploadGenreOptionList,
+    filterMarketplaceGenreOptions,
+} from "../lib/upload-music-genres";
 import { useCreatorUploadAgreementStatus } from "../components/upload/use-creator-upload-agreement-status";
 import {
     clearSupabaseAuthFragmentFromUrl,
@@ -193,6 +208,11 @@ import {
     type CreatorStudioKind,
 } from "../lib/creator-studio";
 import {
+    creatorStudioEntryOpensUploadWorkspace,
+    creatorStudioEntryPodcastOnly,
+    shouldShowCreatorStudioEntry,
+} from "../lib/creator-studio-entry";
+import {
     evaluateDesktopNavAccess,
     shouldShowArtistDashboardControl,
     shouldShowProducerDashboardControl,
@@ -305,6 +325,7 @@ type Song = {
     artist: string;
     producer?: string;
     producerId?: string;
+    producerCredits?: ProducerCreditEntry[];
     beatId?: string;
     category: string;
     type: string;
@@ -328,6 +349,7 @@ type SongTableRow = {
     artist: string | null;
     producer?: string | null;
     producer_id?: string | null;
+    producer_credits?: unknown;
     beat_id?: string | null;
     description?: string | null;
     category: string | null;
@@ -353,6 +375,7 @@ type VideoItem = {
     producerId?: string;
     producerName?: string;
     producerProfileId?: string;
+    producerCredits?: ProducerCreditEntry[];
     beatId?: string;
     category: string;
     description?: string;
@@ -405,6 +428,7 @@ type VideoTableRow = {
     producer_name?: string | null;
     producer_id?: string | null;
     producer_profile_id?: string | null;
+    producer_credits?: unknown;
     beat_id?: string | null;
     video_url: string | null;
     file_url?: string | null;
@@ -459,6 +483,7 @@ type Playlist = {
 };
 type UploadForm = Pick<Song, "title" | "artist" | "type" | "cover"> & {
     producerId: string;
+    producerCredits: ProducerCreditEntry[];
 };
 type VideoUploadForm = {
     title: string;
@@ -466,6 +491,7 @@ type VideoUploadForm = {
     category: string;
     cover: string;
     producerId: string;
+    producerCredits: ProducerCreditEntry[];
 };
 type VideoUploadDebugInfo = {
     uploadMethod: string;
@@ -499,7 +525,9 @@ type VideoUploadDebugInfo = {
     detectedCompatible: string;
     detectedRejectionReason: string;
 };
-type EditSongForm = Pick<Song, "title" | "artist" | "category" | "type" | "time" | "cover">;
+type EditSongForm = Pick<Song, "title" | "artist" | "category" | "type" | "time" | "cover"> & {
+    producerCredits: ProducerCreditEntry[];
+};
 type EditVideoForm = Pick<VideoUploadForm, "title" | "creator" | "category" | "cover">;
 type DashboardSort = "Newest" | "Oldest" | "Most Plays" | "Most Likes" | "Title";
 type AccountRole = "Listener" | "Artist" | "Producer";
@@ -708,6 +736,7 @@ type Album = {
     producerName: string;
     producerId: string;
     producerProfileId: string;
+    producerCredits?: ProducerCreditEntry[];
     cover: string;
     category: string;
     releaseDate: string;
@@ -736,6 +765,7 @@ type AlbumUploadForm = {
     cover: string;
     category: string;
     releaseDate: string;
+    producerCredits: ProducerCreditEntry[];
 };
 type EditAlbumForm = AlbumUploadForm;
 type AuthMode = "login" | "signup";
@@ -2804,7 +2834,8 @@ const missingVideoUrlWarningGate = createOncePerKeyGate();
 function normalizeVideo(video: VideoItem | Record<string, unknown>): VideoItem {
     const record = video as Record<string, unknown>;
     const canonical = normalizeCanonicalVideo(record, { previous: record });
-    const producerName = getStringField(record, ["producer_name", "producer"]) || "";
+    const producerCredits = parseProducerCreditsFromRow(record);
+    const producerName = getStringField(record, ["producer_name", "producer"]) || formatProducerCreditsLabel(producerCredits);
     const artist = canonical.creatorName;
     if (!canonical.playableUrl && !canonical.videoUrl) {
         const reason = classifyMissingVideoUrl({
@@ -2829,6 +2860,7 @@ function normalizeVideo(video: VideoItem | Record<string, unknown>): VideoItem {
         producerName,
         producerId: getStringField(record, ["producerId", "producer_id", "producer_profile_id"]),
         producerProfileId: getStringField(record, ["producerProfileId", "producer_profile_id", "producer_id"]),
+        producerCredits,
         beatId: getStringField(record, ["beatId", "beat_id"]),
         category: getStringField(record, ["category", "type"]) || "Music Video",
         description: getStringField(record, ["description", "artist", "artist_name", "producer_name"]) || artist,
@@ -3127,6 +3159,7 @@ function mapVideoRowToVideoItem(row: VideoTableRow): VideoItem {
         producerName: row.producer_name || row.producer || "",
         producerId: row.producer_id || row.producer_profile_id || "",
         producerProfileId: row.producer_profile_id || row.producer_id || "",
+        producerCredits: parseProducerCreditsFromRow(row as unknown as Record<string, unknown>),
         beatId: row.beat_id || "",
         category,
         description,
@@ -3188,14 +3221,43 @@ function mapSavedSongVideoToVideoItem(song: Song): VideoItem {
 function isVideoSong(song: Song) {
     return song.mediaKind === "video" || song.type.toLowerCase().includes("video");
 }
+function songProducerCreditsFromSong(song: Song): ProducerCreditEntry[] {
+    if (song.producerCredits?.length) {
+        return song.producerCredits;
+    }
+    return creditsFromLegacyFields(song.producer, song.producerId);
+}
+function videoProducerCreditsFromVideo(video: VideoItem): ProducerCreditEntry[] {
+    if (video.producerCredits?.length) {
+        return video.producerCredits;
+    }
+    return creditsFromLegacyFields(video.producer || video.producerName, video.producerId || video.producerProfileId);
+}
+function resolveUploadProducerCredits(
+    credits: ProducerCreditEntry[] | undefined,
+    fallbackProducerId: string,
+    resolveProducer: (producerId: string) => ProducerProfile | null,
+): ProducerCreditEntry[] {
+    if (credits?.length) {
+        return credits;
+    }
+    const producer = resolveProducer(fallbackProducerId);
+    if (!producer?.id) {
+        return [];
+    }
+    return [{ producerProfileId: producer.id, displayName: producer.name || "Producer" }];
+}
 function mapSongRowToSong(row: SongTableRow): Song {
     const cover = getArtworkUrl(row.cover_url);
+    const producerCredits = parseProducerCreditsFromRow(row as unknown as Record<string, unknown>);
+    const legacyProducer = row.producer || formatProducerCreditsLabel(producerCredits);
     return {
         id: row.id,
         title: row.title || "Untitled song",
         artist: row.artist || row.description || "Unknown artist",
-        producer: row.producer || "",
-        producerId: row.producer_id || "",
+        producer: legacyProducer,
+        producerId: row.producer_id || producerCredits.find((entry) => entry.producerProfileId)?.producerProfileId || "",
+        producerCredits,
         beatId: row.beat_id || "",
         category: row.category || "New Releases",
         type: row.type || "Beats",
@@ -4391,9 +4453,10 @@ function PageContent({
     const [uploadForm, setUploadForm] = useState<UploadForm>({
         title: "",
         artist: "",
-        type: "Beats",
+        type: "Hip Hop",
         cover: "",
         producerId: "",
+        producerCredits: [],
     });
     const [uploadFile, setUploadFile] = useState<File | null>(null);
     const [uploadProgress, setUploadProgress] = useState(0);
@@ -4409,6 +4472,7 @@ function PageContent({
         category: "Music Video",
         cover: "",
         producerId: "",
+        producerCredits: [],
     });
     const [videoFile, setVideoFile] = useState<File | null>(null);
     const [videoUploadProgress, setVideoUploadProgress] = useState(0);
@@ -4464,8 +4528,18 @@ function PageContent({
         cover: "",
         category: "Album",
         releaseDate: "",
+        producerCredits: [],
     });
     const [albumSongFiles, setAlbumSongFiles] = useState<File[]>([]);
+    const [albumTrackProducerCredits, setAlbumTrackProducerCredits] = useState<ProducerCreditEntry[][]>([]);
+    useEffect(() => {
+        setAlbumTrackProducerCredits((previous) => albumSongFiles.map((file, index) => {
+            if (previous[index]?.length) {
+                return previous[index];
+            }
+            return albumForm.producerCredits.length > 0 ? [...albumForm.producerCredits] : [];
+        }));
+    }, [albumSongFiles, albumForm.producerCredits]);
     const [albumVideoFiles, setAlbumVideoFiles] = useState<File[]>([]);
     const [albumUploadBusy, setAlbumUploadBusy] = useState(false);
     const [albumUploadProgress, setAlbumUploadProgress] = useState(0);
@@ -5119,6 +5193,7 @@ function PageContent({
         type: "Beats",
         time: "3:00",
         cover: "",
+        producerCredits: [],
     });
     const [editVideoForm, setEditVideoForm] = useState<EditVideoForm>({
         title: "",
@@ -5132,6 +5207,7 @@ function PageContent({
         cover: "",
         category: "Album",
         releaseDate: "",
+        producerCredits: [],
     });
     const [producerProfiles, setProducerProfiles] = useState<ProducerProfile[]>([]);
     const [producerBeats, setProducerBeats] = useState<ProducerBeat[]>([]);
@@ -9597,7 +9673,7 @@ function PageContent({
             recommendedActions: recommendedActions.slice(0, 4),
         };
     }, [currentProducerProfile.name, producerDashboardAlbums.length, producerDashboardBeats, producerStats.downloads, producerStats.followers, producerSubscriberCount, producerTransactions, songsUsingProducerBeats, videosUsingProducerBeats]);
-    const marketplaceGenreOptions = useMemo(() => [
+    const marketplaceGenreOptions = useMemo(() => filterMarketplaceGenreOptions([
         "All Genres",
         ...Array.from(new Set([
             ...audioSongs.flatMap((song) => [song.category, song.type]),
@@ -9605,7 +9681,17 @@ function PageContent({
             ...resolvedAlbums.map((album) => album.category),
             ...producerBeats.map((beat) => beat.category),
         ].map((value) => value.trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
-    ], [audioSongs, producerBeats, resolvedAlbums, videos]);
+    ]), [audioSongs, producerBeats, resolvedAlbums, videos]);
+    const uploadSongGenreOptions = useMemo(() => buildUploadGenreOptionList(audioSongs.flatMap((song) => [song.type, song.category]), SONG_VIDEO_UPLOAD_GENRE_OPTIONS), [audioSongs]);
+    const uploadBeatGenreOptions = useMemo(() => buildUploadGenreOptionList(producerBeats.map((beat) => beat.category), BEAT_UPLOAD_GENRE_OPTIONS), [producerBeats]);
+    const uploadAlbumCategoryOptions = useMemo(() => [
+        ...UPLOAD_CONTENT_KIND_OPTIONS,
+        ...buildUploadGenreOptionList(resolvedAlbums.map((album) => album.category), CORE_MUSIC_GENRE_OPTIONS),
+    ], [resolvedAlbums]);
+    const producerCreditProfileOptions = useMemo(
+        () => producerProfiles.map((profile) => ({ id: profile.id, name: profile.name })),
+        [producerProfiles],
+    );
     const marketplaceArtistOptions = useMemo(() => [
         "All Artists",
         ...Array.from(new Set([
@@ -14360,7 +14446,7 @@ function PageContent({
         });
         setUser((previous) => previous || session.user);
     }
-    async function uploadAudioToSupabase(file: File, songDetails: Pick<UploadForm, "title" | "artist" | "type" | "cover" | "producerId">, uploadUser?: SupabaseUser | null, albumId = "") {
+    async function uploadAudioToSupabase(file: File, songDetails: Pick<UploadForm, "title" | "artist" | "type" | "cover" | "producerId" | "producerCredits">, uploadUser?: SupabaseUser | null, albumId = "") {
         const fileError = getAudioFileError(file);
         if (fileError) {
             throw new Error(fileError);
@@ -14384,7 +14470,16 @@ function PageContent({
         const sessionUserId = sessionUser.id;
         const storagePath = buildAudioStoragePath(sessionUserId, file);
         const contentType = getAudioUploadContentType(file);
-        const producer = getProducerById(songDetails.producerId);
+        const resolvedProducerCredits = resolveUploadProducerCredits(
+            songDetails.producerCredits,
+            songDetails.producerId,
+            getProducerById,
+        );
+        const primaryRegisteredCredit = resolvedProducerCredits.find((entry) => entry.producerProfileId);
+        const producer = primaryRegisteredCredit?.producerProfileId
+            ? getProducerById(primaryRegisteredCredit.producerProfileId)
+            : getProducerById(songDetails.producerId);
+        const producerLabel = formatProducerCreditsLabel(resolvedProducerCredits) || producer?.name || "";
         const coverUrl = getArtworkUrl(songDetails.cover);
 
         setUploadStatus("Preparing upload...");
@@ -14488,11 +14583,12 @@ function PageContent({
             category: "New Releases",
             type: songDetails.type,
             cover_url: coverUrl,
-            producer_id: producer?.id || "",
-            producer: producer?.name || "",
+            producer_id: primaryRegisteredCredit?.producerProfileId || producer?.id || "",
+            producer: producerLabel,
             album_id: albumId || "",
             storage_path: savedStoragePath,
             audio_url: publicUrl,
+            producerCredits: resolvedProducerCredits,
         };
         console.error("INSERT USER ID:", songInsertPayloadPreview.user_id);
         console.error("AUTH USER ID:", sessionUserId);
@@ -14512,8 +14608,9 @@ function PageContent({
                 category: "New Releases",
                 type: songDetails.type,
                 cover_url: coverUrl,
-                producer_id: producer?.id || "",
-                producer: producer?.name || "",
+                producer_id: primaryRegisteredCredit?.producerProfileId || producer?.id || "",
+                producer: producerLabel,
+                producerCredits: resolvedProducerCredits,
                 album_id: albumId || "",
             }),
         }, { onSession: syncDesktopUploadSession });
@@ -14564,7 +14661,7 @@ function PageContent({
         setUploadProgress(100);
         return mapSongRowToSong(uploadResult.song);
     }
-    async function uploadVideoToSupabase(file: File, videoDetails: Pick<VideoUploadForm, "title" | "creator" | "category" | "cover" | "producerId">, uploadUser?: SupabaseUser | null, albumId = "") {
+    async function uploadVideoToSupabase(file: File, videoDetails: Pick<VideoUploadForm, "title" | "creator" | "category" | "cover" | "producerId" | "producerCredits">, uploadUser?: SupabaseUser | null, albumId = "") {
         if (!guardDesktopProtectedAction("upload-video")) {
             throw new Error(DESKTOP_PROTECTED_API_LOGIN_REQUIRED_MESSAGE);
         }
@@ -14575,8 +14672,17 @@ function PageContent({
         if (uploadUser?.id) {
             albumUploadUserRef.current = uploadUser;
         }
-        const producer = getProducerById(videoDetails.producerId);
-        const producerId = producer?.id || videoDetails.producerId || "";
+        const resolvedProducerCredits = resolveUploadProducerCredits(
+            videoDetails.producerCredits,
+            videoDetails.producerId,
+            getProducerById,
+        );
+        const primaryRegisteredCredit = resolvedProducerCredits.find((entry) => entry.producerProfileId);
+        const producer = primaryRegisteredCredit?.producerProfileId
+            ? getProducerById(primaryRegisteredCredit.producerProfileId)
+            : getProducerById(videoDetails.producerId);
+        const producerId = primaryRegisteredCredit?.producerProfileId || producer?.id || videoDetails.producerId || "";
+        const producerLabel = formatProducerCreditsLabel(resolvedProducerCredits) || producer?.name || "";
         const storageAuthDebug = describeStorageUploadAuth();
         updateVideoUploadDebug({
             currentStep: "Starting desktop video upload",
@@ -14611,7 +14717,8 @@ function PageContent({
                 category: videoDetails.category,
                 cover: videoDetails.cover || DEFAULT_COVER,
                 producerId: producerId || "",
-                producerName: producer?.name || "",
+                producerName: producerLabel,
+                producerCredits: resolvedProducerCredits,
                 albumId: albumId || "",
             },
             onProgress: (update) => {
@@ -14722,9 +14829,16 @@ function PageContent({
             if (!uploadGuardActive)
                 return;
             let producerCreditId = uploadForm.producerId;
+            let producerCredits = uploadForm.producerCredits;
             if (creatorStudio === "producer") {
                 const profile = currentProducerProfile.id ? currentProducerProfile : await saveProducerProfile();
                 producerCreditId = profile.id;
+                if (!producerCredits.some((entry) => entry.producerProfileId === profile.id)) {
+                    producerCredits = [
+                        { producerProfileId: profile.id, displayName: profile.name || "Producer" },
+                        ...producerCredits,
+                    ];
+                }
             }
             const newSong = await uploadAudioToSupabase(selectedFile, {
                 title,
@@ -14732,6 +14846,7 @@ function PageContent({
                 type: uploadForm.type,
                 cover: uploadForm.cover,
                 producerId: producerCreditId,
+                producerCredits,
             });
             const databaseSongs = await reloadSongLibraryFromSupabase();
             const savedSong = databaseSongs.find((song) => song.id === newSong.id) || newSong;
@@ -14741,9 +14856,10 @@ function PageContent({
             setUploadForm({
                 title: "",
                 artist: "",
-                type: "Beats",
+                type: "Hip Hop",
                 cover: "",
                 producerId: "",
+                producerCredits: [],
             });
             setUploadFile(null);
             setUploadStatus("");
@@ -14897,7 +15013,7 @@ function PageContent({
         showToast("Producer profile saved.", "success");
         return savedProfile;
     }
-    async function saveProducerBeatMetadata(song: Song, profile: ProducerProfile) {
+    async function saveProducerBeatMetadata(song: Song, profile: ProducerProfile, producerCredits: ProducerCreditEntry[] = []) {
         const response = await desktopActionFetch("/api/producers", {
             requireAuth: true,
             method: "POST",
@@ -14908,6 +15024,9 @@ function PageContent({
                 producerId: profile.id,
                 producerUserId: profile.userId,
                 producerName: profile.name,
+                producerCredits: producerCredits.length > 0
+                    ? producerCredits
+                    : songProducerCreditsFromSong(song),
                 title: song.title,
                 category: song.type || "Beats",
                 cover: song.cover,
@@ -14985,18 +15104,30 @@ function PageContent({
                     ? (uploadForm.type || "Instrumental")
                     : "Instrumental")
                 : uploadForm.type;
+            const beatProducerCredits = [
+                { producerProfileId: profile.id, displayName: profile.name || producerName },
+                ...uploadForm.producerCredits.filter((entry) => entry.producerProfileId !== profile.id),
+            ];
             const newSong = await uploadAudioToSupabase(uploadFile, {
                 title,
                 artist: producerName,
                 type: category,
                 cover: uploadForm.cover,
                 producerId: profile.id,
+                producerCredits: beatProducerCredits,
             });
-            const beat = await saveProducerBeatMetadata(newSong, profile);
+            const beat = await saveProducerBeatMetadata(newSong, profile, beatProducerCredits);
             await reloadSongLibraryFromSupabase();
             await reloadProducerDataFromSupabase();
             saveToLibrary({ ...newSong, producer: profile.name, producerId: profile.id, beatId: beat.id });
-            setUploadForm({ title: "", artist: "", type: isInstrumental ? "Instrumental" : "Beats", cover: "", producerId: "" });
+            setUploadForm({
+                title: "",
+                artist: "",
+                type: isInstrumental ? "Instrumental" : "Hip Hop",
+                cover: "",
+                producerId: "",
+                producerCredits: [],
+            });
             setUploadFile(null);
             setUploadStatus("");
             setShowUpload(false);
@@ -15234,12 +15365,22 @@ function PageContent({
             uploadGuardActive = beginUploadGuard(uploadGuardKey, "This video upload is already running.");
             if (!uploadGuardActive)
                 return;
+            let videoProducerCredits = videoForm.producerCredits;
+            if (mode === "producerVideo" && producerProfileForUpload?.id) {
+                if (!videoProducerCredits.some((entry) => entry.producerProfileId === producerProfileForUpload.id)) {
+                    videoProducerCredits = [
+                        { producerProfileId: producerProfileForUpload.id, displayName: producerProfileForUpload.name || "Producer" },
+                        ...videoProducerCredits,
+                    ];
+                }
+            }
             const newVideo = await uploadVideoToSupabase(selectedVideoFile, {
                 title,
                 creator: mode === "producerVideo" ? producerProfileForUpload?.name || creator : creator,
                 category: videoForm.category,
                 cover: videoForm.cover,
                 producerId: producerProfileForUpload?.id || videoForm.producerId,
+                producerCredits: videoProducerCredits,
             });
             setVideos((previous) => uniqueVideos([newVideo, ...previous]));
             setSelectedVideoId(newVideo.id);
@@ -15255,7 +15396,7 @@ function PageContent({
             catch (reloadError) {
                 console.warn("[video upload] dashboard refresh after save failed:", reloadError);
             }
-            setVideoForm({ title: "", creator: "", category: "Music Video", cover: "", producerId: "" });
+            setVideoForm({ title: "", creator: "", category: "Music Video", cover: "", producerId: "", producerCredits: [] });
             selectedVideoFileRef.current = null;
             setVideoFile(null);
             setVideoUploadStatus("");
@@ -15322,6 +15463,7 @@ function PageContent({
         coverUrl: string;
         category: string;
         releaseDate: string;
+        producerCredits?: ProducerCreditEntry[];
     };
     async function createAlbumRowInSupabase(payload: AlbumSavePayload) {
         const response = await desktopActionFetch("/api/albums/create", {
@@ -15466,6 +15608,7 @@ function PageContent({
                 coverUrl,
                 category,
                 releaseDate: albumForm.releaseDate,
+                producerCredits: albumForm.producerCredits,
             };
             let albumRow = await createAlbumRowInSupabase(albumPayload);
             setAlbums((previous) => [albumRow, ...previous.filter((album) => album.id !== albumRow.id)]);
@@ -15473,12 +15616,16 @@ function PageContent({
             setAlbumUploadProgress(Math.round((completedSteps / totalSteps) * 100));
             for (const [index, file] of albumSongFiles.entries()) {
                 setAlbumUploadStatus(`Uploading song ${index + 1} of ${albumSongFiles.length}...`);
+                const trackCredits = albumTrackProducerCredits[index]?.length
+                    ? albumTrackProducerCredits[index]
+                    : albumForm.producerCredits;
                 const song = await uploadAudioToSupabase(file, {
                     title: getUploadTitleFromFile(file, `${title} Song ${index + 1}`),
                     artist: creatorName,
                     type: category,
                     cover: coverUrl,
                     producerId: producerProfile?.id || "",
+                    producerCredits: trackCredits,
                 }, uploadUser, albumRow.id);
                 uploadedSongs.push(song);
                 completedSteps += 1;
@@ -15492,6 +15639,7 @@ function PageContent({
                     category,
                     cover: coverUrl,
                     producerId: producerProfile?.id || "",
+                    producerCredits: albumForm.producerCredits,
                 }, uploadUser, albumRow.id);
                 uploadedVideos.push(video);
                 completedSteps += 1;
@@ -15533,7 +15681,7 @@ function PageContent({
             if (ownerType === "producer" && producerProfile?.id) {
                 setActiveProducerId(producerProfile.id);
             }
-            setAlbumForm({ title: "", creatorName: "", cover: "", category: "Album", releaseDate: "" });
+            setAlbumForm({ title: "", creatorName: "", cover: "", category: "Album", releaseDate: "", producerCredits: [] });
             setAlbumSongFiles([]);
             setAlbumVideoFiles([]);
             setAlbumUploadProgress(100);
@@ -16065,6 +16213,7 @@ function PageContent({
             type: song.type,
             time: song.time,
             cover: song.cover,
+            producerCredits: songProducerCreditsFromSong(song),
         });
     }
     function cancelEditingSong() {
@@ -16076,15 +16225,20 @@ function PageContent({
             type: "Beats",
             time: "3:00",
             cover: "",
+            producerCredits: [],
         });
     }
-    function saveEditedSong(songId: string) {
+    async function saveEditedSong(songId: string) {
         const title = editSongForm.title.trim();
         const artist = editSongForm.artist.trim();
         if (!title || !artist) {
             alert("Song title and artist name are required.");
             return;
         }
+        const credits = editSongForm.producerCredits;
+        const producerLabel = formatProducerCreditsLabel(credits);
+        const producerId = credits.find((entry) => entry.producerProfileId)?.producerProfileId || "";
+        const existing = songs.find((song) => song.id === songId);
         setSongs((previous) => previous.map((song) => song.id === songId
             ? {
                 ...song,
@@ -16095,6 +16249,9 @@ function PageContent({
                 time: editSongForm.time.trim() || "3:00",
                 cover: getArtworkUrl(editSongForm.cover),
                 avatar: getArtworkUrl(editSongForm.cover || song.avatar),
+                producer: producerLabel,
+                producerId,
+                producerCredits: credits,
             }
             : song));
         setCurrentSong((previous) => previous?.id === songId
@@ -16107,9 +16264,29 @@ function PageContent({
                 time: editSongForm.time.trim() || "3:00",
                 cover: getArtworkUrl(editSongForm.cover),
                 avatar: getArtworkUrl(editSongForm.cover || previous.avatar),
+                producer: producerLabel,
+                producerId,
+                producerCredits: credits,
             }
             : previous);
         cancelEditingSong();
+        if (existing && canDeleteUploadedSong(existing) && isUuid(songId)) {
+            try {
+                const response = await desktopActionFetch(`/api/songs/${encodeURIComponent(songId)}`, {
+                    requireAuth: true,
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ producerCredits: credits }),
+                });
+                const data = (await response.json().catch(() => ({}))) as { error?: string };
+                if (!response.ok) {
+                    throw new Error(data.error || "Producer credits could not be saved.");
+                }
+            }
+            catch (error) {
+                showToast(error instanceof Error ? error.message : "Producer credits could not be saved.", "error");
+            }
+        }
     }
     async function permanentlyDeleteSong(songId: string, _confirmMessage = "Delete this song everywhere? This cannot be undone.") {
         permanentDeleteSong(songId);
@@ -16227,14 +16404,18 @@ function PageContent({
         void permanentlyDeleteVideo(video.id);
     }
     function getProducerCreditForSong(song: Song) {
-        if (song.producer)
-            return song.producer;
+        const creditsLabel = formatProducerCreditsLabel(songProducerCreditsFromSong(song));
+        if (creditsLabel) {
+            return creditsLabel;
+        }
         const beat = producerBeats.find((item) => item.songId === song.id || item.id === song.beatId);
         return beat?.producerName || "";
     }
     function getProducerCreditForVideo(video: VideoItem) {
-        if (video.producer)
-            return video.producer;
+        const creditsLabel = formatProducerCreditsLabel(videoProducerCreditsFromVideo(video));
+        if (creditsLabel) {
+            return creditsLabel;
+        }
         const beat = producerBeats.find((item) => item.id === video.beatId);
         return beat?.producerName || "";
     }
@@ -16737,6 +16918,9 @@ function PageContent({
             cover: album.cover,
             category: album.category,
             releaseDate: album.releaseDate,
+            producerCredits: album.producerCredits?.length
+                ? album.producerCredits
+                : creditsFromLegacyFields(album.producerName, album.producerId || album.producerProfileId),
         });
     }
     function cancelEditingAlbum() {
@@ -16747,6 +16931,7 @@ function PageContent({
             cover: "",
             category: "Album",
             releaseDate: "",
+            producerCredits: [],
         });
     }
     async function saveEditedAlbum(albumId: string) {
@@ -16791,6 +16976,7 @@ function PageContent({
                     coverUrl: nextCover,
                     category: nextCategory,
                     releaseDate: editAlbumForm.releaseDate,
+                    producerCredits: editAlbumForm.producerCredits,
                 }),
             });
             const data = (await response.json().catch(() => ({}))) as {
@@ -16929,6 +17115,14 @@ function PageContent({
             <input name={`editAlbumCategory-${album.id}`} value={editAlbumForm.category} onChange={(event) => setEditAlbumForm({ ...editAlbumForm, category: event.target.value })} placeholder="Category"/>
             <input name={`editAlbumCover-${album.id}`} value={editAlbumForm.cover} onChange={(event) => setEditAlbumForm({ ...editAlbumForm, cover: event.target.value })} placeholder="Cover image URL"/>
             <input name={`editAlbumReleaseDate-${album.id}`} type="date" value={editAlbumForm.releaseDate} onChange={(event) => setEditAlbumForm({ ...editAlbumForm, releaseDate: event.target.value })}/>
+            {canDeleteAlbum ? (
+              <ProducerCreditsField
+                label="Album producer credits"
+                value={editAlbumForm.producerCredits}
+                onChange={(producerCredits) => setEditAlbumForm({ ...editAlbumForm, producerCredits })}
+                profiles={producerCreditProfileOptions}
+              />
+            ) : null}
             <div className="dashboard-form-actions wide">
               <button onClick={() => saveEditedAlbum(album.id)} type="button">
                 Save
@@ -17003,8 +17197,15 @@ function PageContent({
             <input name={`editSongType-${song.id}`} value={editSongForm.type} onChange={(event) => setEditSongForm({ ...editSongForm, type: event.target.value })} placeholder="Genre/type"/>
             <input name={`editSongTime-${song.id}`} value={editSongForm.time} onChange={(event) => setEditSongForm({ ...editSongForm, time: event.target.value })} placeholder="Time"/>
             <input name={`editSongCover-${song.id}`} value={editSongForm.cover} onChange={(event) => setEditSongForm({ ...editSongForm, cover: event.target.value })} placeholder="Cover image URL"/>
+            {canDeleteTrack ? (
+              <ProducerCreditsField
+                value={editSongForm.producerCredits}
+                onChange={(producerCredits) => setEditSongForm({ ...editSongForm, producerCredits })}
+                profiles={producerCreditProfileOptions}
+              />
+            ) : null}
             <div className="dashboard-form-actions wide">
-              <button onClick={() => saveEditedSong(song.id)} type="button">
+              <button onClick={() => void saveEditedSong(song.id)} type="button">
                 Save
               </button>
               <button onClick={cancelEditingSong} type="button">
@@ -17867,6 +18068,38 @@ function PageContent({
         }
         event.preventDefault();
         denyCreatorUploadWithoutAgreement(setError);
+    }
+    const showCreatorStudioNavEntry = useMemo(
+        () => shouldShowCreatorStudioEntry(desktopNavAccess),
+        [desktopNavAccess],
+    );
+    function openCreatorStudioEntry() {
+        if (!showCreatorStudioNavEntry) {
+            showToast("Creator Studio is not available for this account.", "error");
+            return;
+        }
+        if (creatorStudioEntryPodcastOnly(desktopNavAccess)) {
+            setShowUpload(false);
+            handleNav("Podcast Studio");
+            return;
+        }
+        if (!creatorStudioEntryOpensUploadWorkspace(desktopNavAccess)) {
+            if (shouldShowArtistDashboardControl(desktopNavAccess)) {
+                handleNav("Artist Dashboard");
+                return;
+            }
+            if (shouldShowProducerDashboardControl(desktopNavAccess)) {
+                handleNav("Producer Dashboard");
+                return;
+            }
+            showToast("Creator Studio is not available for this account.", "error");
+            return;
+        }
+        if (creatorStudioEntryOpensUploadWorkspace(desktopNavAccess) && showUpload) {
+            scheduleNavigationScrollReset({ focusHeading: false, ensureUploadVisible: true });
+            return;
+        }
+        toggleUploadPanel();
     }
     function toggleUploadPanel() {
         if (!shouldShowUploadControl(desktopNavAccess)) {
@@ -20316,6 +20549,9 @@ function PageContent({
           key={`sidebar-nav-${locale}`}
           activeView={podcastChromeView(view)}
           access={desktopNavAccess}
+          showCreatorStudio={showCreatorStudioNavEntry}
+          creatorStudioActive={showUpload}
+          onCreatorStudio={openCreatorStudioEntry}
           onNavigate={(nextView) => {
             handleNav(nextView as View);
           }}
@@ -20521,34 +20757,23 @@ function PageContent({
             />
             ) : null}
 
-            {shouldShowUploadControl(desktopNavAccess) ? (
+            {showCreatorStudioNavEntry ? (
             <button
-              className="upload-btn topbar-mobile-control-btn"
-              disabled={!uploadActionEnabled}
-              aria-disabled={!uploadActionEnabled}
-              onClick={uploadActionEnabled ? toggleUploadPanel : undefined}
-              title={
-                uploadPermissionPending
-                  ? t("upload.title")
-                  : uploadsBlockedForCurrentUser
-                    ? UPLOAD_LOCK_MESSAGE
-                    : uploadActionAuthorized
-                      ? t("upload.title")
-                      : "Upload is available for Artist and Producer accounts."
+              className="upload-btn topbar-mobile-control-btn creator-studio-header-btn"
+              disabled={creatorStudioEntryOpensUploadWorkspace(desktopNavAccess) ? !uploadActionEnabled : false}
+              aria-disabled={creatorStudioEntryOpensUploadWorkspace(desktopNavAccess) ? !uploadActionEnabled : false}
+              onClick={
+                creatorStudioEntryOpensUploadWorkspace(desktopNavAccess) && !uploadActionEnabled
+                  ? undefined
+                  : openCreatorStudioEntry
               }
-              aria-label={
-                uploadPermissionPending
-                  ? t("upload.title")
-                  : uploadsBlockedForCurrentUser
-                    ? UPLOAD_LOCK_MESSAGE
-                    : uploadActionAuthorized
-                      ? t("upload.title")
-                      : "Upload is available for Artist and Producer accounts."
-              }
+              data-creator-studio-entry="header"
+              title={t("nav.creatorStudio")}
+              aria-label={t("nav.creatorStudio")}
               type="button"
             >
               <Upload size={17}/>
-              <span className="topbar-control-label">{t("upload.title")}</span>
+              <span className="topbar-control-label">{t("nav.creatorStudio")}</span>
             </button>
             ) : null}
 
@@ -20591,6 +20816,9 @@ function PageContent({
           key={`mobile-nav-${locale}`}
           activeView={podcastChromeView(view)}
           access={desktopNavAccess}
+          showCreatorStudio={showCreatorStudioNavEntry}
+          creatorStudioActive={showUpload}
+          onCreatorStudio={openCreatorStudioEntry}
           onNavigate={(nextView) => {
             handleNav(nextView as View);
           }}
@@ -20637,12 +20865,22 @@ function PageContent({
                   <input name="albumCreator" value={albumForm.creatorName} onChange={(event) => setAlbumForm({ ...albumForm, creatorName: event.target.value })} placeholder={uploadMode === "producerAlbum" ? "Producer name" : "Artist name"}/>
 
                   <select name="albumCategory" value={albumForm.category} onChange={(event) => setAlbumForm({ ...albumForm, category: event.target.value })}>
-                    {["Album", "EP", "Mixtape", "New Releases", ...BEAT_CATEGORIES.filter((category) => category !== "Beats")].map((category) => (<option key={category}>{category}</option>))}
+                    {uploadAlbumCategoryOptions.map((category) => (<option key={category}>{category}</option>))}
                   </select>
 
                   <input name="albumReleaseDate" type="date" value={albumForm.releaseDate} onChange={(event) => setAlbumForm({ ...albumForm, releaseDate: event.target.value })}/>
 
                   <input name="albumCover" className="wide" value={albumForm.cover} onChange={(event) => setAlbumForm({ ...albumForm, cover: event.target.value })} placeholder="Cover image URL"/>
+
+                  {uploadMode === "album" && creatorStudio !== "producer" ? (
+                    <ProducerCreditsField
+                      label="Album producer credits"
+                      value={albumForm.producerCredits}
+                      onChange={(producerCredits) => setAlbumForm({ ...albumForm, producerCredits })}
+                      profiles={producerCreditProfileOptions}
+                      disabled={albumUploadBusy}
+                    />
+                  ) : null}
 
                   <label className="audio-file-field wide">
                     <span>Album songs</span>
@@ -20682,9 +20920,28 @@ function PageContent({
                         {albumSongFiles.length} songs | {albumVideoFiles.length} videos
                       </strong>
                       <span>
-                        Song and video titles are created from file names. You can edit them later in the dashboard.
+                        Song and video titles are created from file names. You can edit track producer credits below before upload.
                       </span>
                     </div>)}
+
+                  {albumSongFiles.length > 0 && uploadMode === "album" ? (
+                    <div className="album-track-credits wide">
+                      {albumSongFiles.map((file, index) => (
+                        <ProducerCreditsField
+                          key={`${file.name}-${file.size}-${index}`}
+                          label={`Track ${index + 1} producer credits — ${file.name}`}
+                          value={albumTrackProducerCredits[index] || []}
+                          onChange={(producerCredits) => setAlbumTrackProducerCredits((previous) => {
+                            const next = [...previous];
+                            next[index] = producerCredits;
+                            return next;
+                          })}
+                          profiles={producerCreditProfileOptions}
+                          disabled={albumUploadBusy}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
 
                 {(albumUploadBusy || albumUploadProgress > 0) && (<div className="upload-progress" aria-live="polite">
@@ -20737,15 +20994,23 @@ function PageContent({
 
                   <input name="dashboardVideoCover" value={videoForm.cover} onChange={(event) => setVideoForm({ ...videoForm, cover: event.target.value })} placeholder="Cover image URL"/>
 
-                  {uploadMode !== "producerVideo" && creatorStudio !== "producer" && (<label className="producer-select-field">
-                      <span>Producer credit</span>
-                      <select name="dashboardVideoProducer" value={videoForm.producerId} onChange={(event) => setVideoForm({ ...videoForm, producerId: event.target.value })}>
-                        <option value="">No producer assigned.</option>
-                        {producerProfiles.map((profile) => (<option key={profile.id} value={profile.id}>
-                            {profile.name}
-                          </option>))}
-                      </select>
-                    </label>)}
+                  {uploadMode !== "producerVideo" && creatorStudio !== "producer" ? (
+                    <ProducerCreditsField
+                      value={videoForm.producerCredits}
+                      onChange={(producerCredits) => setVideoForm({ ...videoForm, producerCredits })}
+                      profiles={producerCreditProfileOptions}
+                      disabled={videoUploadBusy}
+                    />
+                  ) : null}
+                  {uploadMode === "producerVideo" || creatorStudio === "producer" ? (
+                    <ProducerCreditsField
+                      label="Additional producer credits (optional)"
+                      value={videoForm.producerCredits}
+                      onChange={(producerCredits) => setVideoForm({ ...videoForm, producerCredits })}
+                      profiles={producerCreditProfileOptions}
+                      disabled={videoUploadBusy}
+                    />
+                  ) : null}
 
                   <label className="audio-file-field wide">
                     <span>Video file</span>
@@ -20834,27 +21099,43 @@ function PageContent({
               />
 
               <select name="songType" value={uploadForm.type} onChange={(event) => setUploadForm({ ...uploadForm, type: event.target.value })}>
-                {(isBeatLikeUploadMode(uploadMode)
-                    ? BEAT_CATEGORIES
-                    : ["Beats", "Artists", "Producers", ...BEAT_CATEGORIES.filter((category) => category !== "Beats")]).map((category) => (<option key={category}>{category}</option>))}
+                {(isBeatLikeUploadMode(uploadMode) ? uploadBeatGenreOptions : uploadSongGenreOptions).map((category) => (<option key={category}>{category}</option>))}
               </select>
 
               <input name="songCover" value={uploadForm.cover} onChange={(event) => setUploadForm({ ...uploadForm, cover: event.target.value })} placeholder="Cover image URL"/>
 
-              {!isBeatLikeUploadMode(uploadMode) && creatorStudio !== "producer" && (<label className="producer-select-field">
-                  <span>Producer credit</span>
-                  <select name="songProducer" value={uploadForm.producerId} onChange={(event) => setUploadForm({ ...uploadForm, producerId: event.target.value })}>
-                    <option value="">No producer assigned.</option>
-                    {producerProfiles.map((profile) => (<option key={profile.id} value={profile.id}>
-                        {profile.name}
-                      </option>))}
-                  </select>
-                </label>)}
+              {!isBeatLikeUploadMode(uploadMode) && creatorStudio !== "producer" ? (
+                <ProducerCreditsField
+                  value={uploadForm.producerCredits}
+                  onChange={(producerCredits) => setUploadForm({ ...uploadForm, producerCredits })}
+                  profiles={producerCreditProfileOptions}
+                  disabled={uploadBusy}
+                />
+              ) : null}
 
               {!isBeatLikeUploadMode(uploadMode) && creatorStudio === "producer" ? (
-                <p className="producer-credit-note wide">
-                  Producer credit: {currentProducerProfile.name || "Your producer profile"}
-                </p>
+                <>
+                  <p className="producer-credit-note wide">
+                    Your producer profile ({currentProducerProfile.name || "you"}) is credited automatically on save.
+                  </p>
+                  <ProducerCreditsField
+                    label="Additional producer credits (optional)"
+                    value={uploadForm.producerCredits}
+                    onChange={(producerCredits) => setUploadForm({ ...uploadForm, producerCredits })}
+                    profiles={producerCreditProfileOptions}
+                    disabled={uploadBusy}
+                  />
+                </>
+              ) : null}
+
+              {isBeatLikeUploadMode(uploadMode) ? (
+                <ProducerCreditsField
+                  label="Producer credits (optional collaborators)"
+                  value={uploadForm.producerCredits}
+                  onChange={(producerCredits) => setUploadForm({ ...uploadForm, producerCredits })}
+                  profiles={producerCreditProfileOptions}
+                  disabled={uploadBusy}
+                />
               ) : null}
 
               <label className="audio-file-field wide">
@@ -21897,15 +22178,12 @@ function PageContent({
 
                 <input name="videoCover" value={videoForm.cover} onChange={(event) => setVideoForm({ ...videoForm, cover: event.target.value })} placeholder="Cover image URL"/>
 
-                <label className="producer-select-field">
-                  <span>Producer credit</span>
-                  <select name="videoProducer" value={videoForm.producerId} onChange={(event) => setVideoForm({ ...videoForm, producerId: event.target.value })}>
-                    <option value="">No producer assigned.</option>
-                    {producerProfiles.map((profile) => (<option key={profile.id} value={profile.id}>
-                        {profile.name}
-                      </option>))}
-                  </select>
-                </label>
+                <ProducerCreditsField
+                  value={videoForm.producerCredits}
+                  onChange={(producerCredits) => setVideoForm({ ...videoForm, producerCredits })}
+                  profiles={producerCreditProfileOptions}
+                  disabled={videoUploadBusy}
+                />
 
                 <label className="audio-file-field wide">
                   <span>Video file</span>
@@ -27124,6 +27402,23 @@ function PageContent({
             padding: 0 12px;
           }
 
+          .upload-agreement-gate .upload-error-action-link,
+          .upload-agreement-gate .creator-upload-legal-actions button {
+            background: linear-gradient(135deg, #f5c84c 0%, #e6a82a 100%);
+            color: #1a1200;
+            border: 1px solid rgba(245, 200, 76, 0.85);
+          }
+
+          .upload-agreement-gate .upload-error-action-link:hover,
+          .upload-agreement-gate .creator-upload-legal-actions button:hover:not(:disabled) {
+            filter: brightness(1.06);
+          }
+
+          .upload-agreement-gate .creator-upload-legal-actions button:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+          }
+
           .creator-upload-legal-accept {
             margin-top: 12px;
             padding-top: 10px;
@@ -27204,6 +27499,17 @@ function PageContent({
 
           .profile-save .creator-upload-legal-success {
             color: var(--mdb-green);
+          }
+
+          .profile-save .creator-upload-legal-actions button {
+            background: linear-gradient(135deg, #f5c84c 0%, #e6a82a 100%);
+            color: #1a1200;
+            border: 1px solid rgba(245, 200, 76, 0.85);
+            font-weight: 900;
+          }
+
+          .desktop-sidebar-nav .creator-studio-entry-btn span {
+            font-weight: 800;
           }
 
           .upload-fix span {

@@ -58,6 +58,9 @@ type MobileAppHorizontalNavProps = {
     onOwnerRequired: () => void;
     onRingtoneCreatorRequired?: () => void;
     onRoleRequired?: (reason: DesktopNavBlockReason) => void;
+    showCreatorStudio?: boolean;
+    creatorStudioActive?: boolean;
+    onCreatorStudio?: () => void;
 };
 
 export function MobileAppHorizontalNav({
@@ -67,6 +70,9 @@ export function MobileAppHorizontalNav({
     onOwnerRequired,
     onRingtoneCreatorRequired,
     onRoleRequired,
+    showCreatorStudio = false,
+    creatorStudioActive = false,
+    onCreatorStudio,
 }: MobileAppHorizontalNavProps) {
     const { t } = useTranslation();
     const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -123,6 +129,20 @@ export function MobileAppHorizontalNav({
                 ref={scrollerRef}
                 role="list"
             >
+                {showCreatorStudio && onCreatorStudio ? (
+                    <button
+                        className={creatorStudioActive ? "mobile-nav-pill is-active" : "mobile-nav-pill"}
+                        data-creator-studio-entry="mobile"
+                        onClick={onCreatorStudio}
+                        role="listitem"
+                        title={t("nav.creatorStudio")}
+                        type="button"
+                        aria-current={creatorStudioActive ? "page" : undefined}
+                    >
+                        <Upload size={16} aria-hidden="true" />
+                        <span>{t("nav.creatorStudio")}</span>
+                    </button>
+                ) : null}
                 {items.map((item) => {
                     const active = item.view === activeView;
                     return (

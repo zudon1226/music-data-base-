@@ -16,6 +16,14 @@ import {
     resolvePersistedAudioUrlForUpload,
 } from "@/lib/song-private-bucket-policy";
 import { readSupabaseProjectUrl } from "@/lib/supabase-config";
+import {
+    applyLegacyProducerFieldsFromCredits,
+    enrichProducerCreditsFromRegistry,
+    isProducerCreditsInsertError,
+    readProducerCreditsBody,
+    stripProducerCreditsColumn,
+} from "@/lib/producer-credits-server";
+import { creditsFromLegacyFields } from "@/lib/producer-credits";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -255,6 +263,17 @@ async function insertSongMetadata(
         tableError = minimalResult.error;
     }
 
+    if (tableError && isProducerCreditsInsertError(tableError)) {
+        const fallbackSongRow: Record<string, unknown> = { ...songRow };
+        stripProducerCreditsColumn(fallbackSongRow);
+        const fallbackResult = await insertSongRow(
+            fallbackSongRow,
+            "id,title,artist,producer,producer_id,beat_id,album_id,category,type,audio_url,storage_path,cover_url,avatar_url,duration,plays,likes,created_at,user_id",
+        );
+        savedSong = fallbackResult.data as Record<string, unknown> | null;
+        tableError = fallbackResult.error;
+    }
+
     if (tableError && isSongUsageColumnError(getErrorMessage(tableError))) {
         const fallbackSongRow: Record<string, unknown> = { ...songRow };
         delete fallbackSongRow.streaming_enabled;
@@ -312,7 +331,7 @@ async function handleSaveSongMetadata(request: Request, body: Record<string, unk
     }
 
     const supabase = getSupabaseServerClient();
-    const songRow = {
+    const songRow: Record<string, unknown> = {
         id: safeRandomUUID(),
         title,
         artist,
@@ -338,6 +357,19 @@ async function handleSaveSongMetadata(request: Request, body: Record<string, unk
         ringtone_sale_enabled: usage.ringtone_sale_enabled,
         ringtone_price: usage.ringtone_price,
     };
+
+    const creditsParsed = readProducerCreditsBody(body);
+    if (!creditsParsed.ok) {
+        return jsonResponse({ error: creditsParsed.error }, 400);
+    }
+    let producerCredits = creditsParsed.credits;
+    if (producerCredits.length === 0) {
+        producerCredits = creditsFromLegacyFields(producer, producerId);
+    }
+    if (producerCredits.length > 0) {
+        producerCredits = await enrichProducerCreditsFromRegistry(supabase, producerCredits);
+        applyLegacyProducerFieldsFromCredits(songRow, producerCredits);
+    }
 
     const { savedSong, tableError, lastSongInsertPayload } = await insertSongMetadata(
         supabase,

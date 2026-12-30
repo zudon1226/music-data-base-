@@ -79,6 +79,8 @@ export const jaMessages: LocaleMessageDictionary = {
             profile: "プロフィール",
             artistDashboard: "アーティストダッシュボード",
             producerDashboard: "プロデューサーダッシュボード",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "プラットフォーム管理センター",
             artistProfile: "アーティストプロフィール",
             producerProfile: "プロデューサープロフィール",

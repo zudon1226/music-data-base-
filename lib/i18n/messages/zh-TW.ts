@@ -79,6 +79,8 @@ export const zhTWMessages: LocaleMessageDictionary = {
             profile: "個人資料",
             artistDashboard: "藝人控制台",
             producerDashboard: "製作人控制台",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "平台控制中心",
             artistProfile: "藝人資料",
             producerProfile: "製作人資料",

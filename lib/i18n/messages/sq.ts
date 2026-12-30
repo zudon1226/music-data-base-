@@ -79,6 +79,8 @@ export const sqMessages: LocaleMessageDictionary = {
             profile: "Profili",
             artistDashboard: "Paneli i artistit",
             producerDashboard: "Paneli i producentit",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Qendra e kontrollit të platformës",
             artistProfile: "Profili i artistit",
             producerProfile: "Profili i producentit",

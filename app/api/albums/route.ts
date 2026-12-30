@@ -4,6 +4,13 @@ import { filterPublicCatalogRows } from "@/lib/moderation-status.mjs";
 import { logRouteAuth, optionalMatchingUserId, requireMatchingUserId } from "@/lib/request-auth";
 import { safeRandomUUID } from "@/lib/safe-random-uuid";
 import { getSupabaseLibraryClient, isPlatformOwnerUserId } from "@/lib/server-supabase";
+import {
+    applyLegacyProducerFieldsFromCredits,
+    enrichProducerCreditsFromRegistry,
+    isProducerCreditsInsertError,
+    readProducerCreditsBody,
+    stripProducerCreditsColumn,
+} from "@/lib/producer-credits-server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type AlbumItemInput = {
@@ -611,7 +618,31 @@ export async function PATCH(request: Request) {
             albumUpdate.producer_name = creatorName;
         else
             albumUpdate.artist_name = creatorName;
-        const updateAlbum = await supabase.from("albums").update(albumUpdate).eq("id", id).select(ALBUM_SELECT).single();
+        const creditsParsed = readProducerCreditsBody(body as Record<string, unknown>);
+        if (!creditsParsed.ok) {
+            return jsonResponse({ error: creditsParsed.error }, 400);
+        }
+        if (body.producerCredits !== undefined || body.producer_credits !== undefined) {
+            let credits = creditsParsed.credits;
+            if (credits.length > 0) {
+                credits = await enrichProducerCreditsFromRegistry(supabase, credits);
+                applyLegacyProducerFieldsFromCredits(albumUpdate, credits);
+                if (ownerType === "producer") {
+                    albumUpdate.producer_name = String(albumUpdate.producer || creatorName);
+                }
+            }
+            else {
+                albumUpdate.producer_credits = [];
+                albumUpdate.producer_name = ownerType === "producer" ? creatorName : albumUpdate.producer_name;
+                albumUpdate.producer_id = null;
+            }
+        }
+        let updateAlbum = await supabase.from("albums").update(albumUpdate).eq("id", id).select(ALBUM_SELECT).single();
+        if (updateAlbum.error && isProducerCreditsInsertError(updateAlbum.error)) {
+            const fallbackUpdate = { ...albumUpdate };
+            stripProducerCreditsColumn(fallbackUpdate);
+            updateAlbum = await supabase.from("albums").update(fallbackUpdate).eq("id", id).select(ALBUM_SELECT).single();
+        }
         if (updateAlbum.error || !updateAlbum.data) {
             console.error("[api/albums] update failed:", updateAlbum.error);
             return jsonResponse({ error: getErrorMessage(updateAlbum.error), setupRequired: isMissingTable(updateAlbum.error) }, isMissingTable(updateAlbum.error) ? 409 : 500);

@@ -79,6 +79,8 @@ export const slMessages: LocaleMessageDictionary = {
             profile: "Profil",
             artistDashboard: "Nadzorna plošča izvajalca",
             producerDashboard: "Nadzorna plošča producenta",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Nadzorni center platforme",
             artistProfile: "Profil izvajalca",
             producerProfile: "Profil producenta",

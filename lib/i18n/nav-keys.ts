@@ -26,7 +26,7 @@ export const DESKTOP_NAV_TRANSLATION_KEYS: Record<DesktopNavView, TranslationKey
     Notifications: "notifications.title",
     "Artist Dashboard": "nav.artistDashboard",
     "Producer Dashboard": "nav.producerDashboard",
-    "Podcast Studio": "nav.artistDashboard",
+    "Podcast Studio": "nav.podcastStudio",
     "My Ringtones": "ringtones.myRingtones",
     Sponsor: "nav.sponsor",
     "Platform Control Center": "nav.platformControlCenter",

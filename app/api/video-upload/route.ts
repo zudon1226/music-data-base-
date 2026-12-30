@@ -23,6 +23,12 @@ import {
     resolveOwnedMetadataIdempotentReplay,
 } from "@/lib/upload-metadata-idempotency";
 import { validateUserOwnedStoragePath } from "@/lib/upload-storage-path-guard";
+import { creditsFromLegacyFields } from "@/lib/producer-credits";
+import {
+    applyLegacyProducerFieldsFromCredits,
+    enrichProducerCreditsFromRegistry,
+    readProducerCreditsBody,
+} from "@/lib/producer-credits-server";
 import { buildPersistedVideoUrlForUpload } from "@/lib/supabase-storage-upload";
 import {
     isPermanentPublicVideoStorageUrl,
@@ -753,6 +759,7 @@ const OPTIONAL_VIDEO_INSERT_COLUMNS = [
     "views",
     "likes",
     "created_at",
+    "producer_credits",
 ];
 
 const VIDEO_INSERT_SELECT_COLUMNS = [
@@ -1101,6 +1108,21 @@ async function saveVideoMetadata(request: Request, body: Record<string, unknown>
         likes: 0,
         created_at: createdAt,
     };
+
+    const supabaseForCredits = getSupabaseLibraryClient();
+    const creditsParsed = readProducerCreditsBody(body);
+    if (!creditsParsed.ok) {
+        return jsonResponse({ error: creditsParsed.error }, 400);
+    }
+    let producerCredits = creditsParsed.credits;
+    if (producerCredits.length === 0) {
+        producerCredits = creditsFromLegacyFields(producerName, producerProfileId || producerId);
+    }
+    if (producerCredits.length > 0) {
+        producerCredits = await enrichProducerCreditsFromRegistry(supabaseForCredits, producerCredits);
+        applyLegacyProducerFieldsFromCredits(videoRow, producerCredits);
+        videoRow.producer_name = videoRow.producer;
+    }
 
     console.log("[api/video-upload] VIDEO METADATA INSERT", {
         authUserId,
