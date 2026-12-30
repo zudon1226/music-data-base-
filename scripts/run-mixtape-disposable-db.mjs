@@ -15,6 +15,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const bootstrap = path.join(root, "scripts/mixtape-disposable-db/bootstrap-minimal.sql");
 const phase1 = path.join(root, "supabase/migrations/202611181000_mixtape_phase1_foundation.sql");
 const phase2 = path.join(root, "supabase/migrations/202612302200_mixtape_phase2_dj_copyright.sql");
+const phase4 = path.join(root, "supabase/migrations/202612304000_mixtape_phase4_dmca_enforcement.sql");
 const CONTAINER = "mdb-mixtape-disposable-pg";
 const IMAGE = "postgres:16-alpine";
 const PORT = Number(process.env.MIXTAPE_DISPOSABLE_PG_PORT || 55432);
@@ -64,7 +65,7 @@ function startContainer() {
 
 function main() {
     ensureDocker();
-    for (const file of [bootstrap, phase1, phase2]) {
+    for (const file of [bootstrap, phase1, phase2, phase4]) {
         if (!fs.existsSync(file)) throw new Error(`Missing migration file: ${file}`);
     }
     startContainer();

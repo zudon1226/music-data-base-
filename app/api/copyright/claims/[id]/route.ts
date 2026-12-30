@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { isAdminUserId } from "@/lib/admin-auth";
+import { createCopyrightNotification } from "@/lib/copyright-notifications-server";
 import { COPYRIGHT_CLAIM_STATUSES } from "@/lib/copyright-types";
+import { canRecordRepeatInfringerViolation } from "@/lib/repeat-infringer-policy";
 import { getSessionTokensFromRecord, requireMatchingUserId } from "@/lib/request-auth";
 import { getErrorMessage, getSupabaseServerClient, isUuid } from "@/lib/server-supabase";
 
@@ -52,6 +54,33 @@ export async function PATCH(
             note: `Status set to ${nextStatus}.`,
             payload: { status: nextStatus },
         });
+        const evidence = typeof update.data.evidence === "object" && update.data.evidence
+            ? update.data.evidence as Record<string, unknown>
+            : {};
+        const creatorUserId = isUuid(String(body.affectedUserId || "")) ? String(body.affectedUserId) : "";
+        if (isUuid(creatorUserId)) {
+            await createCopyrightNotification({
+                recipientUserId: creatorUserId,
+                notificationType: `copyright_claim_${nextStatus}`,
+                title: "Copyright claim update",
+                body: `A copyright claim on your content was marked ${nextStatus}.`,
+                contentType: String(update.data.content_type),
+                contentId: String(update.data.content_id),
+                claimId: id,
+            });
+        }
+        if (canRecordRepeatInfringerViolation({ sourceType: "copyright_claim", sourceStatus: nextStatus })) {
+            const violatorId = creatorUserId || String(update.data.claimant_user_id || "");
+            if (isUuid(violatorId)) {
+                await supabase.from("repeat_infringer_violations").insert({
+                    user_id: violatorId,
+                    source_type: "copyright_claim",
+                    source_id: id,
+                    status: "confirmed",
+                });
+            }
+        }
+        void evidence;
         return json({ claim: update.data });
     }
     catch (error) {

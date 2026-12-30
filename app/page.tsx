@@ -217,6 +217,7 @@ import {
     mapDbCopyrightClaimRow,
 } from "../lib/copyright-claims-bridge";
 import { RightsHolderAuthorizationsPanel } from "../components/dashboard/rights-holder-authorizations-panel";
+import { DmcaAdminPanel } from "../components/trust/dmca-admin-panel";
 import {
     evaluateDesktopNavAccess,
     shouldShowArtistDashboardControl,
@@ -5584,6 +5585,25 @@ function PageContent({
         setModerationReports((previous) => previous.map((report) => report.id === reportId ? { ...report, status, updatedAt: new Date().toISOString() } : report));
         showToast(`Moderation status updated to ${status.replace("_", " ")}.`, status === "removed" || status === "takedown_pending" ? "success" : "info");
     }
+    async function refreshCopyrightNotificationsFromServer() {
+        if (!accountUserId || !authSession?.access_token) return;
+        try {
+            const response = await desktopActionFetch(`/api/copyright/notifications?userId=${encodeURIComponent(accountUserId)}`, {
+                method: "GET",
+                headers: { Authorization: `Bearer ${authSession.access_token}` },
+            });
+            const payload = await response.json().catch(() => ({})) as { notifications?: Array<{ title?: string; body?: string; notification_type?: string }> };
+            if (!response.ok || !Array.isArray(payload.notifications)) return;
+            const unread = payload.notifications.filter((row) => !(row as { read_at?: string }).read_at);
+            const latest = unread[0];
+            if (latest?.title && latest.body) {
+                pushNotification(latest.title, latest.body);
+            }
+        }
+        catch {
+            // Notifications table may be unavailable until Phase 4 migration is applied.
+        }
+    }
     async function refreshCopyrightClaimsFromServer() {
         if (!accountUserId || !authSession?.access_token) return;
         try {
@@ -6870,6 +6890,7 @@ function PageContent({
         if (!isAuthenticated || !authReady || !accountRolesReady || !accountUserId) return;
         void refreshTrustPreferencesFromServer();
         void refreshCopyrightClaimsFromServer();
+        void refreshCopyrightNotificationsFromServer();
     }, [isAuthenticated, authReady, accountRolesReady, accountUserId, authSession?.access_token]);
     const reloadFoundingAccess = useCallback(async (userIdOverride = "", tokenOverride = "") => {
         const userId = userIdOverride || accountUserIdRef.current || "";
@@ -18991,6 +19012,14 @@ function PageContent({
                     </article>))}
                 </div>)}
             </div>
+
+            {isPlatformOwner && accountUserId && authSession?.access_token ? (
+                <DmcaAdminPanel
+                    userId={accountUserId}
+                    accessToken={authSession.access_token}
+                    fetcher={(path, init) => desktopActionFetch(path, init)}
+                />
+            ) : null}
 
             <div>
               <h4>Copyright Claims</h4>

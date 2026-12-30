@@ -65,6 +65,13 @@ export function evaluateMixtapePublishGate(policy: MixtapePublishPolicy): Mixtap
             reason: "Mixtape monetization is not available during the public beta.",
         };
     }
+    if (policy.copyrightReviewStatus === "blocked" || policy.copyrightReviewStatus === "expired") {
+        return {
+            allowed: false,
+            code: "COPYRIGHT_REVIEW_BLOCKED",
+            reason: "Copyright review status blocks public publishing.",
+        };
+    }
     if (policy.mixtapeKind === "dj_continuous") {
         if (!policy.hasVerifiedRightsBasis) {
             return {

@@ -17,6 +17,7 @@ import {
     validateMixtapeTrackPublishRules,
 } from "@/lib/mixtape-validation";
 import { findExistingMixtapeTrackForUploadIdentity, buildUploadOperationIdentity } from "@/lib/mixtape-upload-idempotency";
+import { verifyMixtapeStoredObject } from "@/lib/mixtape-storage-verification";
 import { requireCreatorUploadLegalAgreement } from "@/lib/legal-upload-gate";
 import { isPostgresUniqueViolation } from "@/lib/upload-metadata-idempotency";
 import { getErrorMessage, getSupabaseServerClient, isUuid } from "@/lib/server-supabase";
@@ -202,6 +203,41 @@ export async function POST(
                 await supabase.from("mixtape_tracks").update({ position: index + 1 }).eq("id", trackId).eq("mixtape_id", mixtapeId);
             }
             return json({ ok: true });
+        }
+
+        if (action === "verify-media") {
+            const kind = body.mediaKind === "continuous" ? "continuous" : body.mediaKind === "cover" ? "cover" : "track";
+            const storagePath = cleanText(body.storagePath || body.storage_path, 700);
+            const verification = await verifyMixtapeStoredObject({
+                storagePath,
+                fileName,
+                contentType,
+                expectedFileSize: fileSize,
+                kind,
+            });
+            if (!verification.ok) return json({ error: verification.error }, 400);
+            return json({ ok: true, verification });
+        }
+
+        if (action === "refresh-signed-url") {
+            const storagePath = cleanText(body.storagePath || body.storage_path, 700);
+            const kind = String(body.mediaKind || "track");
+            const pathCheck = kind === "continuous"
+                ? validateMixtapeOwnedContinuousStoragePath(storagePath, auth.userId, mixtapeId)
+                : kind === "cover"
+                    ? validateMixtapeOwnedCoverStoragePath(storagePath, auth.userId, mixtapeId)
+                    : validateMixtapeOwnedTrackStoragePath(storagePath, auth.userId, mixtapeId);
+            if (!pathCheck.ok) return json({ error: pathCheck.error }, 400);
+            const signed = await supabase.storage.from(MIXTAPE_BUCKET).createSignedUploadUrl(pathCheck.storagePath, { upsert: false });
+            if (signed.error || !signed.data?.token) {
+                return json({ error: getErrorMessage(signed.error || "Could not refresh signed upload URL.") }, 500);
+            }
+            return json({
+                bucket: MIXTAPE_BUCKET,
+                storagePath: signed.data.path || pathCheck.storagePath,
+                token: signed.data.token,
+                signedUrl: signed.data.signedUrl || "",
+            });
         }
 
         if (action === "delete-track") {

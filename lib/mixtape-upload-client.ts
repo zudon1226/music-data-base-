@@ -25,7 +25,7 @@ export async function prepareMixtapeUpload(
     },
     signal?: AbortSignal,
 ) {
-    const response = await fetcher(`/api/mixtapes/${input.mixtapeId}/uploads`, {
+    const postPrepare = () => fetcher(`/api/mixtapes/${input.mixtapeId}/uploads`, {
         method: "POST",
         signal,
         headers: { "Content-Type": "application/json" },
@@ -38,6 +38,10 @@ export async function prepareMixtapeUpload(
             fileSize: input.fileSize,
         }),
     });
+    let response = await postPrepare();
+    if (response.status === 401 || response.status === 403) {
+        response = await postPrepare();
+    }
     const payload = await response.json().catch(() => ({})) as SignedUploadPrepareResult & { error?: string };
     if (!response.ok) throw new Error(payload.error || "Could not prepare mixtape upload.");
     return payload;

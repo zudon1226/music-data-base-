@@ -5,6 +5,7 @@ import {
     type CopyrightReviewStatus,
     type MixtapeKind,
 } from "./mixtape-architecture";
+import { evaluateDjLicensingAuthorization } from "./mixtape-licensing-gate";
 
 export type MixtapePublishRow = {
     mixtape_kind?: string | null;
@@ -13,6 +14,7 @@ export type MixtapePublishRow = {
     allow_download?: boolean | null;
     allow_monetization?: boolean | null;
     rights_basis_code?: string | null;
+    rights_basis_expires_at?: string | null;
     upload_rights_basis?: string | null;
     status?: string | null;
 };
@@ -47,6 +49,12 @@ export function assertMixtapePublishAllowed(row: MixtapePublishRow) {
     const gate = evaluateMixtapePublishGate(publishPolicyFromRow(row));
     if (!gate.allowed) {
         return { ok: false as const, status: 403, error: gate.reason, code: gate.code };
+    }
+    if (mixtapeKindFromRow(row) === "dj_continuous") {
+        const licensing = evaluateDjLicensingAuthorization(row);
+        if (!licensing.ok) {
+            return { ok: false as const, status: 403, error: licensing.error, code: licensing.code };
+        }
     }
     return { ok: true as const };
 }
