@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import {
     PUBLIC_LANDING_ACTIVITIES,
+    PUBLIC_LANDING_BECOME_CREATOR_LABEL,
     PUBLIC_LANDING_FEATURES,
     PUBLIC_LANDING_LEGAL_LINKS,
     PUBLIC_LANDING_SLOGAN,
@@ -169,9 +170,20 @@ export function MdbPublicEntryHub({ onListenerSignup, onCreatorSignup, onLogin, 
                         </span>
                     </div>
 
-                    <button type="button" className="mdb-landing-btn mdb-landing-btn--outline mdb-landing-header-login" onClick={login}>
-                        <LogIn size={16} aria-hidden /> Log In
-                    </button>
+                    <div className="mdb-landing-header-actions">
+                        <button
+                            type="button"
+                            className="mdb-landing-btn mdb-landing-btn--gold mdb-landing-header-creator"
+                            data-landing-creator-cta="header"
+                            onClick={creatorSignup}
+                        >
+                            <Mic size={16} aria-hidden />
+                            <span className="mdb-landing-header-creator-label">{PUBLIC_LANDING_BECOME_CREATOR_LABEL}</span>
+                        </button>
+                        <button type="button" className="mdb-landing-btn mdb-landing-btn--outline mdb-landing-header-login" onClick={login}>
+                            <LogIn size={16} aria-hidden /> Log In
+                        </button>
+                    </div>
                 </div>
 
                 <nav
@@ -180,13 +192,16 @@ export function MdbPublicEntryHub({ onListenerSignup, onCreatorSignup, onLogin, 
                     aria-label="Homepage menu"
                     hidden={!menuOpen}
                 >
+                    <button type="button" className="mdb-landing-menu-creator" data-landing-creator-cta="menu" onClick={creatorSignup}>
+                        {PUBLIC_LANDING_BECOME_CREATOR_LABEL}
+                    </button>
                     {SECTION_LINKS.map((link) => (
                         <button key={link.id} type="button" onClick={() => goToSection(link.id)}>
                             {link.label}
                         </button>
                     ))}
                     <button type="button" onClick={listenerSignup}>Listener Sign Up</button>
-                    <button type="button" onClick={creatorSignup}>Creators: Join the Beta</button>
+                    <button type="button" onClick={creatorSignup}>Join the Creator Beta</button>
                     <button type="button" onClick={login}>Log In</button>
                 </nav>
             </header>
@@ -222,6 +237,15 @@ export function MdbPublicEntryHub({ onListenerSignup, onCreatorSignup, onLogin, 
                     </button>
                 </div>
                 <p className="mdb-landing-slogan">{PUBLIC_LANDING_SLOGAN}</p>
+                <button
+                    type="button"
+                    className="mdb-landing-btn mdb-landing-btn--gold mdb-landing-hero-creator"
+                    data-landing-creator-cta="hero"
+                    onClick={creatorSignup}
+                >
+                    <Mic size={18} aria-hidden />
+                    {PUBLIC_LANDING_BECOME_CREATOR_LABEL}
+                </button>
             </section>
 
             <section id="mdb-landing-features" className="mdb-landing-section mdb-landing-section--features" aria-labelledby="mdb-landing-features-title">

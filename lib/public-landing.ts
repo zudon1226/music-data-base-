@@ -70,6 +70,8 @@ export const PUBLIC_LANDING_ACTIVITIES = [
 
 export const PUBLIC_LANDING_SLOGAN = "STREAM • DISCOVER • CREATE • SHARE • EARN";
 export const PUBLIC_LANDING_TAGLINE = "YOUR MUSIC • YOUR WORLD";
+/** Primary public CTA; opens the existing Creator Registration signup (JOIN THE BETA flow). */
+export const PUBLIC_LANDING_BECOME_CREATOR_LABEL = "BECOME A CREATOR";
 
 const FOOTER_POLICY_SLUGS = ["privacy", "terms", "creator-upload", "dmca", "subscription-billing", "refunds"] as const;
 

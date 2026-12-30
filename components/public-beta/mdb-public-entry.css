@@ -151,8 +151,36 @@
   text-overflow: ellipsis;
 }
 
+.mdb-landing-header-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mdb-landing-header-creator {
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.mdb-landing-header-creator svg {
+  flex: 0 0 auto;
+}
+
 .mdb-landing-header-login {
   flex: 0 0 auto;
+}
+
+.mdb-landing-menu-creator {
+  border-color: rgba(212, 175, 55, 0.55) !important;
+  background: linear-gradient(160deg, rgba(255, 217, 90, 0.16), rgba(9, 22, 14, 0.95)) !important;
+  color: var(--landing-gold-bright) !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.06em;
 }
 
 .mdb-landing-menu {
@@ -377,6 +405,15 @@
   letter-spacing: 0.16em;
   overflow-wrap: anywhere;
   text-wrap: balance;
+}
+
+.mdb-landing-hero-creator {
+  width: min(100%, 440px);
+  min-height: 52px;
+  margin-top: 14px;
+  font-size: clamp(13px, 3.6vw, 15px);
+  letter-spacing: 0.1em;
+  box-shadow: 0 8px 28px rgba(212, 175, 55, 0.35), 0 0 0 1px rgba(57, 255, 136, 0.2);
 }
 
 /* ---------- Registration ---------- */
@@ -687,6 +724,16 @@
     display: none;
   }
 
+  .mdb-landing-header-creator {
+    padding: 0 10px;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+  }
+
+  .mdb-landing-header-creator svg {
+    display: none;
+  }
+
   .mdb-landing-slogan {
     font-size: clamp(10px, 2.75vw, 13px);
     letter-spacing: 0.1em;
@@ -717,6 +764,16 @@
 }
 
 @media (min-width: 640px) {
+  .mdb-landing-header-creator {
+    padding: 0 16px;
+    font-size: 13px;
+    letter-spacing: 0.08em;
+  }
+
+  .mdb-landing-header-creator svg {
+    display: inline;
+  }
+
   .mdb-landing-join {
     grid-template-columns: 1fr 1fr;
   }
