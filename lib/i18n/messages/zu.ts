@@ -79,6 +79,8 @@ export const zuMessages: LocaleMessageDictionary = {
             profile: "Iphrofayili",
             artistDashboard: "Ibhodi Yomculi",
             producerDashboard: "Ibhodi Yomkhiqizi",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Isikhungo SokuLawula Ipulatifomu",
             artistProfile: "Iphrofayili Yomculi",
             producerProfile: "Iphrofayili Yomkhiqizi",

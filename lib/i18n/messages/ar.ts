@@ -79,6 +79,8 @@ export const arMessages: LocaleMessageDictionary = {
             profile: "الملف الشخصي",
             artistDashboard: "لوحة الفنان",
             producerDashboard: "لوحة المنتج",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "مركز التحكم بالمنصة",
             artistProfile: "ملف الفنان",
             producerProfile: "ملف المنتج",

@@ -2,6 +2,18 @@ import { NextResponse } from "next/server";
 import { requireMatchingUserId, resolveRequestUserId } from "@/lib/request-auth";
 import { getSupabaseServerClient, isPlatformOwnerUserId } from "@/lib/server-supabase";
 import {
+    creditsFromLegacyFields,
+    legacyFieldsFromProducerCredits,
+    serializeProducerCreditsForStorage,
+} from "@/lib/producer-credits";
+import {
+    enrichProducerCreditsFromRegistry,
+    isProducerCreditsInsertError,
+    producerCreditsColumnFallbackBlocked,
+    readProducerCreditsBody,
+    stripProducerCreditsColumn,
+} from "@/lib/producer-credits-server";
+import {
     cleanupPersistedMediaQueues,
     deleteOptionalLegacyMediaRows,
     deleteStorageObjectStrict,
@@ -153,6 +165,8 @@ export async function PATCH(request: Request, { params }: {
             producer?: unknown;
             producer_id?: unknown;
             producerId?: unknown;
+            producerCredits?: unknown;
+            producer_credits?: unknown;
             beat_id?: unknown;
             beatId?: unknown;
         };
@@ -160,6 +174,12 @@ export async function PATCH(request: Request, { params }: {
             return jsonResponse({ error: "Missing song id." }, 400);
         }
         const updates: Record<string, unknown> = {};
+        const creditsBody = body.producerCredits !== undefined || body.producer_credits !== undefined
+            ? readProducerCreditsBody(body as Record<string, unknown>)
+            : null;
+        if (creditsBody && !creditsBody.ok) {
+            return jsonResponse({ error: creditsBody.error }, 400);
+        }
         if (body.producer !== undefined)
             updates.producer = String(body.producer || "").trim();
         if (body.producer_id !== undefined || body.producerId !== undefined) {
@@ -192,6 +212,27 @@ export async function PATCH(request: Request, { params }: {
             return jsonResponse({ error: "Song not found." }, 404);
         }
         const isSongOwner = Boolean(song.user_id) && song.user_id === verified.userId;
+        if (creditsBody?.ok && (body.producerCredits !== undefined || body.producer_credits !== undefined)) {
+            if (!isSongOwner && !(await isPlatformOwnerUserId(verified.userId))) {
+                return jsonResponse({ error: "Only the song owner can update producer credits." }, 403);
+            }
+            let credits = creditsBody.credits;
+            if (credits.length === 0) {
+                credits = creditsFromLegacyFields(updates.producer, updates.producer_id);
+            }
+            if (credits.length > 0) {
+                credits = await enrichProducerCreditsFromRegistry(supabase, credits);
+                const legacy = legacyFieldsFromProducerCredits(credits);
+                updates.producer = legacy.producer;
+                updates.producer_id = legacy.producer_id;
+                updates.producer_credits = serializeProducerCreditsForStorage(credits);
+            }
+            else {
+                updates.producer = "";
+                updates.producer_id = null;
+                updates.producer_credits = [];
+            }
+        }
         if (!isSongOwner && !(await isPlatformOwnerUserId(verified.userId))) {
             const creditedProfileId = String(song.producer_id || "").trim();
             const clearsCreditOnly = Object.values(updates).every((value) => !value);
@@ -212,10 +253,19 @@ export async function PATCH(request: Request, { params }: {
                 return jsonResponse({ error: "Only the song owner or its credited producer can change this song's producer credit." }, 403);
             }
         }
-        const { error } = await supabase.from("songs").update(updates).eq("id", id);
-        if (error) {
-            console.error("[api/songs/:id] update failed:", error);
-            return jsonResponse({ error: getErrorMessage(error) }, 500);
+        let updateResult = await supabase.from("songs").update(updates).eq("id", id);
+        if (updateResult.error && isProducerCreditsInsertError(updateResult.error)) {
+            const blocked = producerCreditsColumnFallbackBlocked(updates);
+            if (blocked.blocked) {
+                return jsonResponse({ error: blocked.error }, 503);
+            }
+            const fallbackUpdates = { ...updates };
+            stripProducerCreditsColumn(fallbackUpdates);
+            updateResult = await supabase.from("songs").update(fallbackUpdates).eq("id", id);
+        }
+        if (updateResult.error) {
+            console.error("[api/songs/:id] update failed:", updateResult.error);
+            return jsonResponse({ error: getErrorMessage(updateResult.error) }, 500);
         }
         return jsonResponse({ ok: true });
     }

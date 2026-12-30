@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, RefreshCw, ShieldCheck, Trash2, X } from "lucide-react";
 import type {
     TestAccountDependencyPreview,
     TestAccountReviewLabel,
@@ -9,6 +9,22 @@ import type {
     TestAccountReviewRow,
 } from "../lib/test-account-cleanup";
 import { testConfidenceClass } from "../lib/test-account-cleanup";
+import {
+    CLEANUP_DELETE_CONFIRM_TEXT,
+    canCancelCleanupFlow,
+    canOfferCleanupDeletion,
+    canSubmitCleanupDeletion,
+    cancelCleanupDeletion,
+    cancelCleanupPreview,
+    clearCleanupSelection,
+    hasCurrentCleanupPreview,
+    initialCleanupFlowState,
+    recordCleanupDryRun,
+    selectCleanupAccount,
+    setCleanupConfirmChecked,
+    setCleanupConfirmText,
+    type CleanupActionLoading,
+} from "../lib/test-account-cleanup-flow";
 import { useTranslation } from "../lib/i18n/provider";
 
 type TestAccountCleanupCenterProps = {
@@ -40,7 +56,15 @@ function ClampText({
     );
 }
 
-function PreviewPanel({ preview }: { preview: TestAccountDependencyPreview | null }) {
+function PreviewPanel({
+    preview,
+    onCancel,
+    cancelDisabled,
+}: {
+    preview: TestAccountDependencyPreview | null;
+    onCancel: () => void;
+    cancelDisabled: boolean;
+}) {
     const { t } = useTranslation();
     if (!preview) return null;
     return (
@@ -76,6 +100,17 @@ function PreviewPanel({ preview }: { preview: TestAccountDependencyPreview | nul
             <p className={preview.safeToDelete ? "cleanup-safe-yes" : "cleanup-safe-no"}>
                 {preview.safeToDelete ? t("testAccountCleanup.safeToDelete") : t("testAccountCleanup.blocked")}
             </p>
+            <div className="cleanup-preview-actions">
+                <button
+                    type="button"
+                    className="mdb-action-btn mdb-action-btn--secondary"
+                    data-cleanup-cancel="preview"
+                    onClick={onCancel}
+                    disabled={cancelDisabled}
+                >
+                    <X size={14}/> Cancel preview
+                </button>
+            </div>
         </div>
     );
 }
@@ -90,11 +125,9 @@ export function TestAccountCleanupCenter({
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
     const [message, setMessage] = useState("");
-    const [selectedUserId, setSelectedUserId] = useState("");
-    const [preview, setPreview] = useState<TestAccountDependencyPreview | null>(null);
-    const [confirmChecked, setConfirmChecked] = useState(false);
-    const [confirmText, setConfirmText] = useState("");
-    const [actionLoading, setActionLoading] = useState("");
+    const [flow, setFlow] = useState(initialCleanupFlowState);
+    const [actionLoading, setActionLoading] = useState<CleanupActionLoading>("");
+    const { selectedUserId, preview, confirmChecked, confirmText } = flow;
 
     const selectedAccount = useMemo(
         () => review?.accounts.find((account) => account.userId === selectedUserId) || null,
@@ -136,7 +169,7 @@ export function TestAccountCleanupCenter({
         void loadReview();
     }, [loadReview]);
 
-    const runAction = useCallback(async (action: "dry-run" | "delete" | "set-label", extra: Record<string, unknown> = {}) => {
+    const runAction = useCallback(async (action: Exclude<CleanupActionLoading, "">, extra: Record<string, unknown> = {}) => {
         if (!selectedUserId) {
             setError("Select an account to review first.");
             return;
@@ -161,13 +194,13 @@ export function TestAccountCleanupCenter({
             if (!response.ok && !json.result) {
                 throw new Error(json.error || "Cleanup action failed.");
             }
-            if (json.result?.preview) setPreview(json.result.preview);
+            if (json.result?.preview) {
+                const targetUserId = selectedUserId;
+                setFlow((current) => recordCleanupDryRun(current, targetUserId, json.result.preview));
+            }
             setMessage(json.result?.message || json.error || "Action completed.");
             if (action === "delete" && json.ok) {
-                setSelectedUserId("");
-                setPreview(null);
-                setConfirmChecked(false);
-                setConfirmText("");
+                setFlow(clearCleanupSelection());
                 await loadReview();
             }
             if (action === "set-label" && json.ok) {
@@ -187,12 +220,26 @@ export function TestAccountCleanupCenter({
     }, [runAction]);
 
     const accounts = review?.accounts || [];
+    const cancelDisabled = !canCancelCleanupFlow(actionLoading);
+    const deletionOffered = canOfferCleanupDeletion(flow, selectedAccount);
+    const handleCancelPreview = () => {
+        setFlow(cancelCleanupPreview);
+        setMessage("Dry-run preview dismissed. No account data was changed.");
+    };
+    const handleCancelDeletion = () => {
+        setFlow(cancelCleanupDeletion);
+        setMessage("Deletion cancelled. No account data was changed.");
+    };
+    const handleClearSelection = () => {
+        setFlow(clearCleanupSelection());
+        setMessage("");
+    };
 
     return (
         <div className="test-account-cleanup-center">
             <div className="cleanup-toolbar">
                 <p>Review likely automated/test accounts, run dry-run previews, and delete one confirmed disposable account at a time.</p>
-                <button type="button" onClick={() => void loadReview()} disabled={loading}>
+                <button type="button" className="mdb-action-btn mdb-action-btn--secondary" onClick={() => void loadReview()} disabled={loading}>
                     <RefreshCw size={15}/>
                     {loading ? t("platformControlCenter.refreshing") : t("testAccountCleanup.refreshReviewList")}
                 </button>
@@ -239,12 +286,8 @@ export function TestAccountCleanupCenter({
                                             type="radio"
                                             name="cleanup-account"
                                             checked={selectedUserId === account.userId}
-                                            onChange={() => {
-                                                setSelectedUserId(account.userId);
-                                                setPreview(null);
-                                                setConfirmChecked(false);
-                                                setConfirmText("");
-                                            }}
+                                            disabled={actionLoading === "delete"}
+                                            onChange={() => setFlow((current) => selectCleanupAccount(current, account.userId))}
                                             aria-label={`Select ${account.displayName || account.email || account.userId}`}
                                         />
                                     </td>
@@ -298,65 +341,103 @@ export function TestAccountCleanupCenter({
             </div>
 
             {selectedAccount ? (
-                <div className="cleanup-action-panel">
+                <div className="cleanup-action-panel" data-cleanup-stage={hasCurrentCleanupPreview(flow) ? "previewed" : "selected"}>
                     <div className="cleanup-action-head">
                         <h4>{selectedAccount.displayName || selectedAccount.email}</h4>
                         <span>{selectedAccount.manualLabel ? `Label: ${selectedAccount.manualLabel}` : "No manual label"}</span>
-                    </div>
-
-                    <div className="cleanup-label-actions">
-                        <button type="button" onClick={() => void setLabel("protected_real_user")} disabled={Boolean(actionLoading)}>
-                            <ShieldCheck size={14}/> Mark protected real user
-                        </button>
-                        <button type="button" onClick={() => void setLabel("confirmed_test_account")} disabled={Boolean(actionLoading)}>
-                            <AlertTriangle size={14}/> Mark confirmed test account
-                        </button>
-                        <button type="button" onClick={() => void setLabel("needs_review")} disabled={Boolean(actionLoading)}>
-                            Needs review
-                        </button>
-                    </div>
-
-                    <div className="cleanup-primary-actions">
-                        <button type="button" onClick={() => void runAction("dry-run")} disabled={Boolean(actionLoading)}>
-                            {actionLoading === "dry-run" ? "Running dry-run..." : "Dry-run cleanup preview"}
-                        </button>
-                    </div>
-
-                    <PreviewPanel preview={preview}/>
-
-                    <div className="cleanup-delete-panel">
-                        <label>
-                            <input
-                                type="checkbox"
-                                checked={confirmChecked}
-                                onChange={(event) => setConfirmChecked(event.target.checked)}
-                                disabled={selectedAccount.isProtected}
-                            />
-                            I reviewed the dependency preview and confirm this disposable account should be deleted.
-                        </label>
-                        <label>
-                            Type DELETE to confirm
-                            <input
-                                type="text"
-                                value={confirmText}
-                                onChange={(event) => setConfirmText(event.target.value)}
-                                disabled={selectedAccount.isProtected}
-                                placeholder="DELETE"
-                            />
-                        </label>
                         <button
                             type="button"
-                            className="cleanup-delete-button"
-                            disabled={selectedAccount.isProtected || !confirmChecked || confirmText !== "DELETE" || Boolean(actionLoading)}
-                            onClick={() => void runAction("delete", { confirmed: true, confirmText })}
+                            className="mdb-action-btn mdb-action-btn--ghost"
+                            data-cleanup-cancel="selection"
+                            onClick={handleClearSelection}
+                            disabled={cancelDisabled}
                         >
-                            <Trash2 size={14}/>
-                            {actionLoading === "delete" ? "Deleting..." : "Delete selected test account"}
+                            <X size={14}/> Cancel review
                         </button>
-                        {selectedAccount.isProtected ? (
-                            <p className="cleanup-safe-no">This account is protected and cannot be deleted from the cleanup center.</p>
-                        ) : null}
                     </div>
+
+                    <div className="cleanup-step">
+                        <p className="cleanup-step-title">Step 1 · Review label</p>
+                        <div className="cleanup-label-actions">
+                            <button type="button" className="mdb-action-btn mdb-action-btn--secondary" onClick={() => void setLabel("protected_real_user")} disabled={Boolean(actionLoading)}>
+                                <ShieldCheck size={14}/> Mark protected real user
+                            </button>
+                            <button type="button" className="mdb-action-btn mdb-action-btn--secondary" onClick={() => void setLabel("confirmed_test_account")} disabled={Boolean(actionLoading)}>
+                                <AlertTriangle size={14}/> Mark confirmed test account
+                            </button>
+                            <button type="button" className="mdb-action-btn mdb-action-btn--secondary" onClick={() => void setLabel("needs_review")} disabled={Boolean(actionLoading)}>
+                                Needs review
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="cleanup-step">
+                        <p className="cleanup-step-title">Step 2 · Dry run (no changes)</p>
+                        <div className="cleanup-primary-actions">
+                            <button type="button" className="mdb-action-btn mdb-action-btn--primary" onClick={() => void runAction("dry-run")} disabled={Boolean(actionLoading)}>
+                                {actionLoading === "dry-run" ? "Running dry-run..." : "Dry-run cleanup preview"}
+                            </button>
+                        </div>
+                        <PreviewPanel preview={preview} onCancel={handleCancelPreview} cancelDisabled={cancelDisabled}/>
+                    </div>
+
+                    {selectedAccount.isProtected ? (
+                        <div className="cleanup-safe-no" data-cleanup-protected="true">
+                            <p>This account is protected and cannot be deleted from the cleanup center. Review labels never remove protection.</p>
+                            {selectedAccount.blockReasons.length > 0 ? (
+                                <ul>
+                                    {selectedAccount.blockReasons.map((reason) => <li key={reason}>{reason}</li>)}
+                                </ul>
+                            ) : null}
+                        </div>
+                    ) : !hasCurrentCleanupPreview(flow) ? (
+                        <p className="cleanup-step-note">Run the dry-run preview before deletion becomes available.</p>
+                    ) : !deletionOffered ? (
+                        <p className="cleanup-safe-no">The dry run found deletion blocks. This account cannot be deleted.</p>
+                    ) : (
+                        <div className="cleanup-delete-panel cleanup-step">
+                            <p className="cleanup-step-title">Step 3 · Final deletion (permanent)</p>
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={confirmChecked}
+                                    onChange={(event) => setFlow((current) => setCleanupConfirmChecked(current, event.target.checked))}
+                                    disabled={Boolean(actionLoading)}
+                                />
+                                I reviewed the dependency preview and confirm this disposable account should be deleted.
+                            </label>
+                            <label>
+                                Type DELETE to confirm
+                                <input
+                                    type="text"
+                                    value={confirmText}
+                                    onChange={(event) => setFlow((current) => setCleanupConfirmText(current, event.target.value))}
+                                    disabled={Boolean(actionLoading)}
+                                    placeholder={CLEANUP_DELETE_CONFIRM_TEXT}
+                                />
+                            </label>
+                            <div className="cleanup-delete-actions">
+                                <button
+                                    type="button"
+                                    className="mdb-action-btn mdb-action-btn--secondary"
+                                    data-cleanup-cancel="deletion"
+                                    onClick={handleCancelDeletion}
+                                    disabled={cancelDisabled}
+                                >
+                                    <X size={14}/> Cancel deletion
+                                </button>
+                                <button
+                                    type="button"
+                                    className="cleanup-delete-button mdb-action-btn mdb-action-btn--danger"
+                                    disabled={!canSubmitCleanupDeletion(flow, selectedAccount, actionLoading)}
+                                    onClick={() => void runAction("delete", { confirmed: true, confirmText })}
+                                >
+                                    <Trash2 size={14}/>
+                                    {actionLoading === "delete" ? "Deleting..." : "Delete selected test account"}
+                                </button>
+                            </div>
+                        </div>
+                    )}
                 </div>
             ) : null}
 
@@ -591,7 +672,54 @@ export function TestAccountCleanupCenter({
                 width: fit-content;
               }
 
+              .test-account-cleanup-center .cleanup-action-head h4 {
+                margin: 0;
+                flex: 1 1 auto;
+                min-width: 0;
+                overflow-wrap: anywhere;
+              }
+
+              .test-account-cleanup-center .cleanup-step {
+                display: grid;
+                gap: 10px;
+                min-width: 0;
+              }
+
+              .test-account-cleanup-center .cleanup-step-title {
+                margin: 0;
+                color: var(--mdb-gold);
+                font-size: 12px;
+                font-weight: 900;
+                letter-spacing: 0.04em;
+                text-transform: uppercase;
+              }
+
+              .test-account-cleanup-center .cleanup-step-note {
+                margin: 0;
+                color: var(--mdb-text-secondary);
+              }
+
+              .test-account-cleanup-center .cleanup-delete-panel {
+                border-color: rgba(239, 68, 68, 0.55);
+              }
+
+              .test-account-cleanup-center .cleanup-preview-actions,
+              .test-account-cleanup-center .cleanup-delete-actions {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 10px;
+                align-items: center;
+              }
+
               @media (max-width: 767px) {
+                .test-account-cleanup-center .cleanup-action-head .mdb-action-btn,
+                .test-account-cleanup-center .cleanup-label-actions .mdb-action-btn,
+                .test-account-cleanup-center .cleanup-primary-actions .mdb-action-btn,
+                .test-account-cleanup-center .cleanup-preview-actions .mdb-action-btn,
+                .test-account-cleanup-center .cleanup-delete-actions .mdb-action-btn {
+                  width: 100%;
+                }
+
                 .test-account-cleanup-center .cleanup-toolbar {
                   flex-direction: column !important;
                 }
@@ -623,6 +751,7 @@ export function TestAccountCleanupCenter({
                   grid-template-columns: 1fr !important;
                   gap: 6px !important;
                   width: 100% !important;
+                  box-sizing: border-box !important;
                   margin: 0 !important;
                   padding: 10px 12px !important;
                   border: 1px solid var(--mdb-border-gold-subtle) !important;
@@ -641,6 +770,7 @@ export function TestAccountCleanupCenter({
                   align-items: center !important;
                   gap: 8px !important;
                   width: 100% !important;
+                  box-sizing: border-box !important;
                   padding: 2px 0 !important;
                   border: 0 !important;
                   height: auto !important;

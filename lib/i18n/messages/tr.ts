@@ -79,6 +79,8 @@ export const trMessages: LocaleMessageDictionary = {
             profile: "Profil",
             artistDashboard: "Sanatçı Paneli",
             producerDashboard: "Prodüktör Paneli",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Platform Kontrol Merkezi",
             artistProfile: "Sanatçı Profili",
             producerProfile: "Prodüktör Profili",

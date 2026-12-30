@@ -25,6 +25,17 @@ export function isPlatformOwnerEmail(email: unknown) {
   return String(email || "").trim().toLowerCase() === PLATFORM_OWNER_EMAIL;
 }
 
+/**
+ * Owner privileges require the owner address on an auth user whose email is confirmed,
+ * so an unconfirmed signup that reuses the address (e.g. in a fresh project) is not the owner.
+ */
+export function isConfirmedPlatformOwnerUser(
+  user: { email?: string | null; email_confirmed_at?: string | null; confirmed_at?: string | null } | null | undefined,
+) {
+  if (!user || !isPlatformOwnerEmail(user.email)) return false;
+  return Boolean(user.email_confirmed_at || user.confirmed_at);
+}
+
 export function getPublicSiteUrl() {
   return process.env.NEXT_PUBLIC_SITE_URL?.trim() || "http://localhost:3000";
 }
@@ -51,7 +62,7 @@ export async function isPlatformOwnerUserId(userId: string) {
     const supabase = getSupabaseServerClient();
     const { data, error } = await supabase.auth.admin.getUserById(userId);
     if (error) return false;
-    return isPlatformOwnerEmail(data.user?.email);
+    return isConfirmedPlatformOwnerUser(data.user);
   } catch {
     return false;
   }

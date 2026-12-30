@@ -79,6 +79,8 @@ export const taMessages: LocaleMessageDictionary = {
             profile: "சுயவிவரம்",
             artistDashboard: "கலைஞர் டாஷ்போர்டு",
             producerDashboard: "தயாரிப்பாளர் டாஷ்போர்டு",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "மேடை கட்டுப்பாட்டு மையம்",
             artistProfile: "கலைஞர் சுயவிவரம்",
             producerProfile: "தயாரிப்பாளர் சுயவிவரம்",

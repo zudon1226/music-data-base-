@@ -79,6 +79,8 @@ export const ruMessages: LocaleMessageDictionary = {
             profile: "Профиль",
             artistDashboard: "Панель артиста",
             producerDashboard: "Панель продюсера",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Центр управления платформой",
             artistProfile: "Профиль артиста",
             producerProfile: "Профиль продюсера",

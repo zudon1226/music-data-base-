@@ -79,6 +79,8 @@ export const htMessages: LocaleMessageDictionary = {
             profile: "Pwofil",
             artistDashboard: "Tablo atis",
             producerDashboard: "Tablo pwodiktè",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Sant kontwòl platfòm",
             artistProfile: "Pwofil atis",
             producerProfile: "Pwofil pwodiktè",

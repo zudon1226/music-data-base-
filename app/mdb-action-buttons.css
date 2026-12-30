@@ -1,0 +1,171 @@
+/*
+ * Action buttons for dashboards, Studio, admin tools and confirmation dialogs.
+ * Shell chrome (sidebar, topbar, search, language selector, view toggle, player)
+ * is frozen by lib/ui/responsive-stability-lock.ts and must not be targeted here.
+ */
+
+.mdb-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
+  white-space: normal;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease,
+    box-shadow 0.15s ease, transform 0.1s ease;
+}
+
+.mdb-action-btn--primary {
+  background: var(--mdb-gold);
+  border-color: var(--mdb-gold);
+  color: var(--mdb-ink);
+}
+
+.mdb-action-btn--primary:not(:disabled):hover {
+  background: var(--mdb-gold-bright);
+  border-color: var(--mdb-gold-bright);
+  box-shadow: 0 0 0 3px var(--mdb-gold-glow);
+}
+
+.mdb-action-btn--primary:not(:disabled):active {
+  background: var(--mdb-gold-dark);
+  border-color: var(--mdb-gold-dark);
+}
+
+.mdb-action-btn--secondary {
+  background: var(--mdb-surface-secondary);
+  border-color: var(--mdb-border-green);
+  color: var(--mdb-text);
+}
+
+.mdb-action-btn--secondary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--mdb-green) 14%, var(--mdb-surface-secondary));
+  border-color: var(--mdb-green);
+  box-shadow: 0 0 0 3px var(--mdb-green-glow);
+}
+
+.mdb-action-btn--secondary:not(:disabled):active {
+  background: color-mix(in srgb, var(--mdb-green) 24%, var(--mdb-surface-secondary));
+}
+
+.mdb-action-btn--danger {
+  background: #dc2626;
+  border-color: #f87171;
+  color: #ffffff;
+}
+
+.mdb-action-btn--danger:not(:disabled):hover {
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.25);
+}
+
+.mdb-action-btn--danger:not(:disabled):active {
+  background: #b91c1c;
+}
+
+.mdb-action-btn--ghost {
+  background: transparent;
+  border-color: var(--mdb-border-gold);
+  color: var(--mdb-text);
+}
+
+.mdb-action-btn--ghost:not(:disabled):hover {
+  background: var(--mdb-gold-glow);
+  border-color: var(--mdb-gold);
+}
+
+.mdb-action-btn:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+.mdb-action-btn:focus-visible {
+  outline: 2px solid var(--mdb-green);
+  outline-offset: 2px;
+}
+
+/* Disabled and unauthorized actions must never look available. */
+.mdb-action-btn:disabled,
+.mdb-action-btn[aria-disabled="true"] {
+  background: var(--mdb-surface-secondary);
+  border-color: var(--mdb-border);
+  color: var(--mdb-text-muted);
+  box-shadow: none;
+  transform: none;
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/*
+ * Existing Studio, dashboard and confirmation button groups keep their own colors;
+ * these rules add the missing hover, pressed, focus and disabled states.
+ */
+:where(
+    .dashboard-nav-row,
+    .dashboard-form-actions,
+    .dashboard-song-actions,
+    .storefront-actions,
+    .stability-actions,
+    .song-delete-modal-actions,
+    .founding-onboarding-row-actions,
+    .founding-artist-admin-actions
+  )
+  button:not(:disabled):hover {
+  filter: brightness(1.12);
+  box-shadow: 0 0 0 2px var(--mdb-border-gold);
+}
+
+:where(
+    .dashboard-nav-row,
+    .dashboard-form-actions,
+    .dashboard-song-actions,
+    .storefront-actions,
+    .stability-actions,
+    .song-delete-modal-actions,
+    .founding-onboarding-row-actions,
+    .founding-artist-admin-actions
+  )
+  button:not(:disabled):active {
+  filter: brightness(0.92);
+  transform: translateY(1px);
+}
+
+:where(
+    .dashboard-nav-row,
+    .dashboard-form-actions,
+    .dashboard-song-actions,
+    .storefront-actions,
+    .stability-actions,
+    .song-delete-modal-actions,
+    .founding-onboarding-row-actions,
+    .founding-artist-admin-actions
+  )
+  button:focus-visible {
+  outline: 2px solid var(--mdb-green);
+  outline-offset: 2px;
+}
+
+:where(
+    .dashboard-nav-row,
+    .dashboard-form-actions,
+    .dashboard-song-actions,
+    .storefront-actions,
+    .stability-actions,
+    .song-delete-modal-actions,
+    .founding-onboarding-row-actions,
+    .founding-artist-admin-actions
+  )
+  button:disabled {
+  filter: grayscale(0.7);
+  box-shadow: none;
+  transform: none;
+  cursor: not-allowed;
+}

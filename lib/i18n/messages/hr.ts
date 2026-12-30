@@ -79,6 +79,8 @@ export const hrMessages: LocaleMessageDictionary = {
             profile: "Profil",
             artistDashboard: "Nadzorna ploča izvođača",
             producerDashboard: "Nadzorna ploča producenta",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Kontrolni centar platforme",
             artistProfile: "Profil izvođača",
             producerProfile: "Profil producenta",

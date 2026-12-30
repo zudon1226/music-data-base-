@@ -9,8 +9,6 @@ import { resolveRequestUserId } from "@/lib/request-auth";
 import { getSupabaseServerClient, isPlatformOwnerEmail } from "@/lib/server-supabase";
 
 const EXACT_BYPASS_PATHS = new Set([
-    "/api/founding-invites/validate",
-    "/api/founding-invites/redeem",
     "/api/founding-members/me",
     "/api/auth/repair-metadata",
     "/api/platform/repair-auth-metadata",
@@ -24,7 +22,6 @@ const PREFIX_BYPASS_PATHS = [
     "/api/launch/",
     "/api/legal/",
     "/api/auth/",
-    "/api/founding-invites/",
 ];
 
 function isBypassPath(pathname: string) {

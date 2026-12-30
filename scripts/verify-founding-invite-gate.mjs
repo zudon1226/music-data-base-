@@ -1,5 +1,5 @@
 /**
- * Static verifier: Invite Required gate exposes redeem UI for blocked users.
+ * Static verifier: founding access gate (no invite redeem; email confirmation and approvals only).
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -20,8 +20,6 @@ function read(relativePath) {
 const gate = read("components/founding-member-gate.tsx");
 const page = read("app/page.tsx");
 const service = read("lib/founding-invite-service.ts");
-const en = read("lib/i18n/messages/en.ts");
-
 record(
     "page waits for founding access before gate UI",
     /foundingAccessReady/.test(page)
@@ -50,22 +48,13 @@ record(
 );
 
 record(
-    "gate has labeled invite code input",
-    /htmlFor="founding-gate-invite-code"/.test(gate)
-        && /t\("auth\.inviteCode"\)/.test(gate)
-        && /id="founding-gate-invite-code"/.test(gate),
+    "gate has no invite redeem form (invites no longer required)",
+    !/founding-gate-invite-code|founding-gate-redeem|onRedeemInvite|auth\.redeemInvite/.test(gate)
+        && !/handleGateRedeemInvite|\/api\/founding-invites\//.test(page),
 );
 record(
-    "gate has Redeem Invite button",
-    /t\("auth\.redeemInvite"\)/.test(gate)
-        && /founding-gate-redeem-button/.test(gate)
-        && /type="submit"/.test(gate),
-);
-record(
-    "gate redeem controls are 44px high",
-    /min-height:\s*44px/.test(gate)
-        && /founding-gate-redeem-form input/.test(gate)
-        && /founding-gate-redeem-button/.test(gate)
+    "gate sign-out control is 44px high",
+    /\.founding-gate-signout\s*\{[\s\S]*?min-height:\s*44px/.test(gate)
         && /founding-gate-signout/.test(gate),
 );
 record(
@@ -75,27 +64,14 @@ record(
         && /place-items:\s*center/.test(gate)
         && /founding-gate-description[\s\S]*?margin:\s*8px 0 0/.test(gate)
         && /founding-gate-meta[\s\S]*?margin:\s*8px 0 0/.test(gate)
-        && /founding-gate-redeem-form[\s\S]*?margin:\s*16px 0 0/.test(gate)
-        && /founding-gate-redeem-button[\s\S]*?margin:\s*12px 0 0/.test(gate)
         && /founding-gate-signout[\s\S]*?margin:\s*16px 0 0/.test(gate)
         && /\.founding-gate-panel\s*\{[\s\S]*?padding:\s*16px/.test(gate),
 );
 record(
-    "gate redeem form only for blocked status",
-    /showRedeemForm/.test(gate)
-        && /blocked && Boolean\(onRedeemInvite\) && Boolean\(onInviteCodeChange\)/.test(gate),
-);
-record(
-    "page wires gate redeem to existing APIs",
-    /handleGateRedeemInvite/.test(page)
-        && /\/api\/founding-invites\/validate/.test(page)
-        && /\/api\/founding-invites\/redeem/.test(page)
-        && /onRedeemInvite=\{\(\) => void handleGateRedeemInvite\(\)\}/.test(page),
-);
-record(
-    "page refreshes founding access after redeem",
-    /reloadFoundingAccess\(userId, accessToken\)/.test(page)
-        && /auth\.redeemInviteSuccess/.test(page),
+    "blocked gate explains email confirmation instead of asking for an invite",
+    /ACCOUNT_ACCESS_BLOCKED_MESSAGE/.test(gate)
+        && /Confirm your email/.test(gate)
+        && !/invite/i.test(gate.replace(/founding/gi, "")),
 );
 record(
     "admin pending list uses founding_members pending status",
@@ -117,13 +93,6 @@ record(
         && /Invite code has already been used\./.test(service)
         && /normalizeInviteCode/.test(service),
 );
-record(
-    "i18n redeem labels present",
-    /redeemInvite:\s*"Redeem Invite"/.test(en)
-        && /redeemInviteHelp:/.test(en)
-        && /redeemInviteSuccess:/.test(en),
-);
-
 const fails = results.filter((item) => !item.ok);
 console.log(`\nFOUNDING_INVITE_GATE_FAILS=${fails.length}`);
 process.exit(fails.length ? 1 : 0);

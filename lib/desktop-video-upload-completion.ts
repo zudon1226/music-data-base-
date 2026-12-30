@@ -19,6 +19,7 @@ export type DesktopVideoMetadataSaveInput = {
     coverUrl: string;
     producerName: string;
     producerId: string;
+    producerCredits?: { producerProfileId: string | null; displayName: string }[];
     albumId: string;
     videoCodec: string;
     audioCodec: string;
@@ -97,6 +98,7 @@ export async function saveDesktopVideoMetadataWithTransaction(
         producerName: input.producerName,
         producerId: input.producerId,
         producer_profile_id: input.producerId,
+        producerCredits: input.producerCredits || [],
         album_id: input.albumId,
         videoCodec: input.videoCodec,
         audioCodec: input.audioCodec,

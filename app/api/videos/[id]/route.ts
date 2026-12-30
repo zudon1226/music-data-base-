@@ -13,6 +13,15 @@ import {
     removeMediaFromUserMusicState,
 } from "@/lib/media-delete-lifecycle";
 import { readVideoRowForDelete, readVideoRowForUpdate } from "@/lib/video-update-read";
+import {
+    applyLegacyProducerFieldsFromCredits,
+    enrichProducerCreditsFromRegistry,
+    isProducerCreditsInsertError,
+    producerCreditsColumnFallbackBlocked,
+    readProducerCreditsBody,
+    stripProducerCreditsColumn,
+} from "@/lib/producer-credits-server";
+import { serializeProducerCreditsForStorage } from "@/lib/producer-credits";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const VIDEOS_BUCKET = "videos";
@@ -81,6 +90,8 @@ export async function PATCH(request: Request, { params }: {
             producerProfileId?: unknown;
             beat_id?: unknown;
             beatId?: unknown;
+            producerCredits?: unknown;
+            producer_credits?: unknown;
             video_codec?: unknown;
             videoCodec?: unknown;
             audio_codec?: unknown;
@@ -102,6 +113,7 @@ export async function PATCH(request: Request, { params }: {
             producer_id?: string | null;
             producer_profile_id?: string | null;
             beat_id?: string | null;
+            producer_credits?: unknown;
             video_codec?: string | null;
             audio_codec?: string | null;
             mobile_compatible?: boolean | null;
@@ -242,9 +254,44 @@ export async function PATCH(request: Request, { params }: {
                 return jsonResponse({ error: "Only the uploader can edit this video." }, 403);
             }
         }
-        const { error } = await supabase.from("videos").update(updates).eq("id", id);
-        if (error) {
-            if (/video_codec|audio_codec|mobile_compatible/i.test(getErrorMessage(error))) {
+        if (body.producerCredits !== undefined || body.producer_credits !== undefined) {
+            const userId = verified.userId;
+            const ownedByUser = video.user_id === userId || video.artist_id === userId || video.producer_id === userId || video.producer_profile_id === userId;
+            if (!ownedByUser && !(await isPlatformOwnerUserId(userId))) {
+                return jsonResponse({ error: "Only the video owner can update producer credits." }, 403);
+            }
+            const creditsParsed = readProducerCreditsBody(body as Record<string, unknown>);
+            if (!creditsParsed.ok) {
+                return jsonResponse({ error: creditsParsed.error }, 400);
+            }
+            let credits = creditsParsed.credits;
+            if (credits.length > 0) {
+                credits = await enrichProducerCreditsFromRegistry(supabase, credits);
+                applyLegacyProducerFieldsFromCredits(updates, credits);
+                updates.producer_name = updates.producer;
+                updates.producer_profile_id = updates.producer_id;
+                updates.producer_credits = serializeProducerCreditsForStorage(credits);
+            }
+            else {
+                updates.producer = "";
+                updates.producer_name = "";
+                updates.producer_id = null;
+                updates.producer_profile_id = null;
+                updates.producer_credits = serializeProducerCreditsForStorage([]);
+            }
+        }
+        let updateResult = await supabase.from("videos").update(updates).eq("id", id);
+        if (updateResult.error && isProducerCreditsInsertError(updateResult.error)) {
+            const blocked = producerCreditsColumnFallbackBlocked(updates);
+            if (blocked.blocked) {
+                return jsonResponse({ error: blocked.error }, 503);
+            }
+            const fallbackUpdates = { ...updates };
+            stripProducerCreditsColumn(fallbackUpdates);
+            updateResult = await supabase.from("videos").update(fallbackUpdates).eq("id", id);
+        }
+        if (updateResult.error) {
+            if (/video_codec|audio_codec|mobile_compatible/i.test(getErrorMessage(updateResult.error))) {
                 const legacyUpdates = { ...updates };
                 delete legacyUpdates.video_codec;
                 delete legacyUpdates.audio_codec;
@@ -257,8 +304,8 @@ export async function PATCH(request: Request, { params }: {
                     return jsonResponse({ ok: true, compatibilitySkipped: true });
                 }
             }
-            console.error("[api/videos/:id] update failed:", error);
-            return jsonResponse({ error: getErrorMessage(error) }, 500);
+            console.error("[api/videos/:id] update failed:", updateResult.error);
+            return jsonResponse({ error: getErrorMessage(updateResult.error) }, 500);
         }
         return jsonResponse({ ok: true });
     }

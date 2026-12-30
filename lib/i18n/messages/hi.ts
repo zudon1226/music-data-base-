@@ -79,6 +79,8 @@ export const hiMessages: LocaleMessageDictionary = {
             profile: "प्रोफ़ाइल",
             artistDashboard: "कलाकार डैशबोर्ड",
             producerDashboard: "निर्माता डैशबोर्ड",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "प्लेटफ़ॉर्म नियंत्रण केंद्र",
             artistProfile: "कलाकार प्रोफ़ाइल",
             producerProfile: "निर्माता प्रोफ़ाइल",

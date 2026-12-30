@@ -79,6 +79,8 @@ export const csMessages: LocaleMessageDictionary = {
             profile: "Profil",
             artistDashboard: "Dashboard umělce",
             producerDashboard: "Dashboard producenta",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Řídicí centrum platformy",
             artistProfile: "Profil umělce",
             producerProfile: "Profil producenta",

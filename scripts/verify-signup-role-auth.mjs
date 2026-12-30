@@ -22,7 +22,8 @@ function read(rel) {
 
 function main() {
     const helper = read("lib/signup-account-type.ts");
-    const redeem = read("app/api/founding-invites/redeem/route.ts");
+    const resume = read("app/api/signup/resume-activation/route.ts");
+    const activation = read("lib/signup-account-activation.ts");
     const inviteService = read("lib/founding-invite-service.ts");
     const metadata = read("lib/auth-user-metadata.ts");
 
@@ -33,8 +34,9 @@ function main() {
     );
 
     record(
-        "redeem route rejects before invite consume",
-        /parseSignupAccountTypeInput\(body\.accountType\)[\s\S]*?status:\s*400[\s\S]*?redeemFoundingInvite/.test(redeem),
+        "activation derives account type from stored metadata, not the request body",
+        activation.includes("normalizeSignupAccountType")
+            && !/body\.accountType/.test(resume),
     );
 
     record(
@@ -44,8 +46,7 @@ function main() {
 
     record(
         "authenticated userId required via requireMatchingUserId",
-        redeem.includes("requireMatchingUserId")
-            && redeem.includes('"/api/founding-invites/redeem"'),
+        resume.includes("requireMatchingUserId"),
     );
 
     record(

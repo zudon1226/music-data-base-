@@ -79,6 +79,8 @@ export const afMessages: LocaleMessageDictionary = {
             profile: "Profiel",
             artistDashboard: "Kunstenaarskontroleskerm",
             producerDashboard: "Produseerkontroleskerm",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Platformbeheersentrum",
             artistProfile: "Kunstenaarsprofiel",
             producerProfile: "Produseerprofiel",

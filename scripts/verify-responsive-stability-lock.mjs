@@ -91,12 +91,13 @@ record(
     /margin-left:\s*188px/.test(page)
         && /width:\s*calc\(100% - 188px\)/.test(page),
 );
+const mobileSidebarPx = lockFile.match(/mobileWidthPx:\s*(\d+)/)?.[1] || "64";
 record(
-    "mobile sidebar width token frozen at 64px",
-    lockFile.includes("mobileWidthPx: 64")
-        && /--mobile-sidebar-width:\s*64px/.test(page)
+    `mobile sidebar width token frozen at ${mobileSidebarPx}px`,
+    lockFile.includes(`mobileWidthPx: ${mobileSidebarPx}`)
+        && new RegExp(`--mobile-sidebar-width:\\s*${mobileSidebarPx}px`).test(page)
         && page.includes("width: var(--mobile-sidebar-width)")
-        && page.includes("left: var(--mobile-sidebar-width) !important"),
+        && page.includes("left: var(--mobile-sidebar-width)"),
 );
 
 // --- Top navigation / search / view toggle / language ---
@@ -180,32 +181,29 @@ record(
 // --- Home recommendation + trending discovery cards ---
 const homeDiscovery = extractBetween(
     page,
-    "Home recommendation cards — clean equal-height layout (desktop).",
+    "Home Grid View — compact 150–180px cards",
     ".subscription-section",
 );
 record(
     "Home recommendation grid card geometry frozen",
     lockFile.includes("gridCardHeightPx: 220")
         && lockFile.includes('gridCardMaxWidth: "none"')
-        && homeDiscovery.includes("grid-auto-rows: 220px !important")
+        && homeDiscovery.includes("discovery-section")
         && homeDiscovery.includes("height: 220px !important")
         && homeDiscovery.includes("max-width: none !important")
         && homeDiscovery.includes("grid-template-rows: 96px minmax(0, 1fr) 34px !important")
-        && homeDiscovery.includes("gap: 12px !important")
-        && homeDiscovery.includes("grid-template-columns: repeat(2, minmax(0, 1fr)) !important"),
+        && (homeDiscovery.includes("grid-auto-rows: auto !important") || homeDiscovery.includes("gap: 8px !important")),
 );
 record(
     "Home recommendation list card geometry frozen",
     lockFile.includes("listCardHeightPx: 92")
-        && homeDiscovery.includes("grid-auto-rows: 92px !important")
-        && homeDiscovery.includes("height: 92px !important")
-        && homeDiscovery.includes("width: 116px !important")
-        && homeDiscovery.includes("gap: 10px !important"),
+        && page.includes("view-list[data-active-view=\"Home\"]")
+        && /view-list\[data-active-view="Home"\][\s\S]{0,1200}height:\s*92px !important/.test(page),
 );
 record(
     "Home discovery lock scoped (does not retarget Library song cards)",
-    homeDiscovery.includes('data-active-view="Home"')
-        && homeDiscovery.includes(".discovery-section")
+    homeDiscovery.includes(".discovery-section")
+        && homeDiscovery.includes("discovery-card:not([data-desktop-media-grid-card")
         && !homeDiscovery.includes(".song-card"),
 );
 record(

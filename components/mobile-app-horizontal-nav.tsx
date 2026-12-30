@@ -18,6 +18,7 @@ import {
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import {
     createDesktopNavHandler,
+    isFixedLabelNavView,
     listVisibleMobileNavItems,
     mobileNavShortLabel,
     type DesktopNavAccessContext,
@@ -31,6 +32,7 @@ const MOBILE_NAV_ICONS: Partial<Record<DesktopNavView, ReactNode>> = {
     Home: <Home size={16} aria-hidden="true" />,
     Marketplace: <Disc3 size={16} aria-hidden="true" />,
     Podcasts: <Mic2 size={16} aria-hidden="true" />,
+    Mixtapes: <Disc3 size={16} aria-hidden="true" />,
     Sales: <Upload size={16} aria-hidden="true" />,
     Library: <BookOpen size={16} aria-hidden="true" />,
     Liked: <Heart size={16} aria-hidden="true" />,
@@ -56,6 +58,9 @@ type MobileAppHorizontalNavProps = {
     onOwnerRequired: () => void;
     onRingtoneCreatorRequired?: () => void;
     onRoleRequired?: (reason: DesktopNavBlockReason) => void;
+    showCreatorStudio?: boolean;
+    creatorStudioActive?: boolean;
+    onCreatorStudio?: () => void;
 };
 
 export function MobileAppHorizontalNav({
@@ -65,6 +70,9 @@ export function MobileAppHorizontalNav({
     onOwnerRequired,
     onRingtoneCreatorRequired,
     onRoleRequired,
+    showCreatorStudio = false,
+    creatorStudioActive = false,
+    onCreatorStudio,
 }: MobileAppHorizontalNavProps) {
     const { t } = useTranslation();
     const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -72,7 +80,7 @@ export function MobileAppHorizontalNav({
 
     const items = useMemo(() => {
         return listVisibleMobileNavItems(access).map((item) => {
-            const fullLabel = item.view === "Podcasts" || item.view === "Podcast Studio"
+            const fullLabel = isFixedLabelNavView(item.view)
                 ? item.view
                 : t(DESKTOP_NAV_TRANSLATION_KEYS[item.view]);
             return {
@@ -121,6 +129,20 @@ export function MobileAppHorizontalNav({
                 ref={scrollerRef}
                 role="list"
             >
+                {showCreatorStudio && onCreatorStudio ? (
+                    <button
+                        className={creatorStudioActive ? "mobile-nav-pill is-active" : "mobile-nav-pill"}
+                        data-creator-studio-entry="mobile"
+                        onClick={onCreatorStudio}
+                        role="listitem"
+                        title={t("nav.creatorStudio")}
+                        type="button"
+                        aria-current={creatorStudioActive ? "page" : undefined}
+                    >
+                        <Upload size={16} aria-hidden="true" />
+                        <span>{t("nav.creatorStudio")}</span>
+                    </button>
+                ) : null}
                 {items.map((item) => {
                     const active = item.view === activeView;
                     return (

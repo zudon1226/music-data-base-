@@ -79,6 +79,8 @@ export const heMessages: LocaleMessageDictionary = {
             profile: "פרופיל",
             artistDashboard: "לוח בקרה לאמן",
             producerDashboard: "לוח בקרה למפיק",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "מרכז בקרת הפלטפורמה",
             artistProfile: "פרופיל אמן",
             producerProfile: "פרופיל מפיק",

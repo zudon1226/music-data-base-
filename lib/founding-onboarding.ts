@@ -132,29 +132,11 @@ export const FOUNDING_REJECTED_MESSAGE =
     "Your founding member application was not approved.";
 
 export const LISTENER_LAUNCH_WAITLIST_TITLE =
-    "You're registered for launch notifications";
+    "Finish setting up your account";
 
 export const LISTENER_LAUNCH_WAITLIST_MESSAGE =
-    "Thanks for signing up. We'll email you when Music Data Base launches. This registration does not include app access, Upload, Artist Studio, or Producer Studio.";
+    "Your Music Data Base account setup is not complete yet. Sign out and sign in again to finish registration. Upload, Artist Studio, and Producer Studio stay locked until a creator account is approved.";
 
 export const FOUNDING_ROLE_LOCKED_MESSAGE =
     "Your founding role is assigned by invite and cannot be changed.";
 
-export const PODCASTER_INVITE_REQUIRED_MESSAGE =
-    "Podcaster accounts require a Podcaster invite code. Artist and Producer invite codes cannot be used for a Podcaster account.";
-
-export const PODCASTER_INVITE_ACCOUNT_TYPE_MESSAGE =
-    "This invite code is for a Podcaster account. Select Podcaster to use it.";
-
-/**
- * Podcaster-only invite enforcement: a Podcaster signup needs a founding_podcaster invite,
- * and a founding_podcaster invite can only create a Podcaster request.
- * Artist/Producer invite behavior for other account types is intentionally unchanged.
- */
-export function podcasterInviteRoleError(accountType: unknown, intendedRole: unknown): string | null {
-    const isPodcasterSignup = String(accountType || "").trim().toLowerCase() === "podcaster";
-    const isPodcasterInvite = normalizeFoundingRole(intendedRole) === "founding_podcaster";
-    if (isPodcasterSignup && !isPodcasterInvite) return PODCASTER_INVITE_REQUIRED_MESSAGE;
-    if (!isPodcasterSignup && isPodcasterInvite) return PODCASTER_INVITE_ACCOUNT_TYPE_MESSAGE;
-    return null;
-}

@@ -24,7 +24,6 @@ function main() {
     const page = read("app/page.tsx");
     const helper = read("lib/signup-account-type.ts");
     const metadata = read("lib/auth-user-metadata.ts");
-    const redeem = read("app/api/founding-invites/redeem/route.ts");
     const inviteService = read("lib/founding-invite-service.ts");
 
     record(
@@ -36,17 +35,15 @@ function main() {
             && helper.includes("DEFAULT_SIGNUP_ACCOUNT_TYPE"),
     );
 
-    const inviteIdx = page.indexOf('t("auth.inviteCode")');
     const accountTypeIdx = page.indexOf('data-signup-account-type="true"');
     const emailIdx = page.indexOf('t("auth.email")', accountTypeIdx >= 0 ? accountTypeIdx : 0);
     record(
-        "signup UI places account type between invite and email",
-        inviteIdx >= 0
-            && accountTypeIdx > inviteIdx
+        "signup UI places account type before email with no invite field",
+        accountTypeIdx >= 0
             && emailIdx > accountTypeIdx
-            && (accountTypeIdx - inviteIdx) < 2500
-            && (emailIdx - accountTypeIdx) < 2500,
-        `invite=${inviteIdx} accountType=${accountTypeIdx} email=${emailIdx}`,
+            && (emailIdx - accountTypeIdx) < 2500
+            && !page.includes('t("auth.inviteCode")'),
+        `accountType=${accountTypeIdx} email=${emailIdx}`,
     );
 
     record(
@@ -68,9 +65,8 @@ function main() {
     );
 
     record(
-        "redeem API validates accountType server-side",
-        redeem.includes("parseSignupAccountTypeInput")
-            && redeem.includes("accountType: parsedAccountType.accountType")
+        "signup activation normalizes requested accountType server-side",
+        read("lib/signup-account-activation.ts").includes("normalizeSignupAccountType")
             && helper.includes("Invalid account type"),
     );
 

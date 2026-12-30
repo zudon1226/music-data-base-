@@ -79,6 +79,8 @@ export const daMessages: LocaleMessageDictionary = {
             profile: "Profil",
             artistDashboard: "Kunstnerpanel",
             producerDashboard: "Producentpanel",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Platformkontrolcenter",
             artistProfile: "Kunstnerprofil",
             producerProfile: "Producentprofil",

@@ -79,6 +79,8 @@ export const amMessages: LocaleMessageDictionary = {
             profile: "መገለለው",
             artistDashboard: "የአርቲስት ዳሻቦርድድ",
             producerDashboard: "የአምራዎት ዳሻቦርድድ",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "የምድርከክ ኩጥጥር ማአክል",
             artistProfile: "የአርቲስት መገለለው",
             producerProfile: "የአምራዎት መገለለው",

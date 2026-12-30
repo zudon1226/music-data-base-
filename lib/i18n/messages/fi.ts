@@ -79,6 +79,8 @@ export const fiMessages: LocaleMessageDictionary = {
             profile: "Profiili",
             artistDashboard: "Artistipaneeli",
             producerDashboard: "Tuottajapaneeli",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Alustan ohjauskeskus",
             artistProfile: "Artistiprofiili",
             producerProfile: "Tuottajaprofiili",

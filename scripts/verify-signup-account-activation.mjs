@@ -30,7 +30,7 @@ record("approval delegates to applySignupAccountTypeGrants", inviteService.inclu
 record("resume API route exists", resumeRoute.includes("resumeSignupAccountActivation"));
 record("legal signup triggers resume", legalRoute.includes("resumeSignupAccountActivation"));
 record("pending invite metadata supported", metadata.includes("pendingInviteCode"));
-record("signup stores pending invite when beta locked", page.includes("pendingInviteCode:"));
+record("signup sends no invite code", !page.includes("pendingInviteCode") && !resumeRoute.includes("inviteCode"));
 record("client resume on auth bootstrap", page.includes("/api/signup/resume-activation"));
 record("email confirm message mentions resume", page.includes("Confirm your email, then sign in"));
 record("activation supports pending creator requests", activation.includes("createPendingCreatorAccessRequest"));

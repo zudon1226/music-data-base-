@@ -79,6 +79,8 @@ export const idMessages: LocaleMessageDictionary = {
             profile: "Profil",
             artistDashboard: "Dasbor Artis",
             producerDashboard: "Dasbor Produser",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Pusat Kontrol Platform",
             artistProfile: "Profil Artis",
             producerProfile: "Profil Produser",

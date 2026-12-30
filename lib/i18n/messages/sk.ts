@@ -79,6 +79,8 @@ export const skMessages: LocaleMessageDictionary = {
             profile: "Profil",
             artistDashboard: "Panel umelca",
             producerDashboard: "Panel producenta",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Riadiace centrum platformy",
             artistProfile: "Profil umelca",
             producerProfile: "Profil producenta",

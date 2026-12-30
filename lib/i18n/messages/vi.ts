@@ -79,6 +79,8 @@ export const viMessages: LocaleMessageDictionary = {
             profile: "Hồ sơ",
             artistDashboard: "Bảng điều khiển nghệ sĩ",
             producerDashboard: "Bảng điều khiển nhà sản xuất",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Trung tâm điều khiển nền tảng",
             artistProfile: "Hồ sơ nghệ sĩ",
             producerProfile: "Hồ sơ nhà sản xuất",

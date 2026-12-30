@@ -79,6 +79,8 @@ export const koMessages: LocaleMessageDictionary = {
             profile: "프로필",
             artistDashboard: "아티스트 대시보드",
             producerDashboard: "프로듀서 대시보드",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "플랫폼 제어 센터",
             artistProfile: "아티스트 프로필",
             producerProfile: "프로듀서 프로필",

@@ -31,6 +31,7 @@ export type DesktopVideoUploadDetails = {
     cover: string;
     producerId: string;
     producerName?: string;
+    producerCredits?: { producerProfileId: string | null; displayName: string }[];
     albumId?: string;
 };
 
@@ -300,6 +301,7 @@ export async function runDesktopVideoUpload(options: {
                 coverUrl: options.videoDetails.cover,
                 producerName: options.videoDetails.producerName || "",
                 producerId: options.videoDetails.producerId || "",
+                producerCredits: options.videoDetails.producerCredits || [],
                 albumId: options.videoDetails.albumId || "",
                 videoCodec: codecInfo.videoCodec,
                 audioCodec: codecInfo.audioCodec,

@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo, useState, useEffect } from "react";
-import { Check, Copy, RefreshCw, Shield, UserCheck, UserX, XCircle } from "lucide-react";
-import type { FoundingInviteRecord, FoundingRole } from "../lib/founding-onboarding";
-import { foundingRequestLabel, foundingRoleLabel, foundingStatusRoleLabel } from "../lib/founding-onboarding";
+import { Check, RefreshCw, UserCheck, UserX } from "lucide-react";
+import type { FoundingRole } from "../lib/founding-onboarding";
+import { foundingRequestLabel, foundingStatusRoleLabel } from "../lib/founding-onboarding";
 
 type FoundingMemberAdminRow = {
     user_id: string;
@@ -51,23 +51,13 @@ export function FoundingOnboardingAdminPanel({
     accessToken,
     refreshToken,
 }: FoundingOnboardingAdminPanelProps) {
-    const [invites, setInvites] = useState<FoundingInviteRecord[]>([]);
     const [members, setMembers] = useState<FoundingMemberAdminRow[]>([]);
     const [pendingMembers, setPendingMembers] = useState<FoundingMemberAdminRow[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
-    const [role, setRole] = useState<FoundingRole>("founding_artist");
-    const [expiresAt, setExpiresAt] = useState("");
     const [busyAction, setBusyAction] = useState("");
     const [listenerEmail, setListenerEmail] = useState("");
     const [listenerGrantMessage, setListenerGrantMessage] = useState("");
-
-    const groupedInvites = useMemo(() => ({
-        active: invites.filter((invite) => invite.status === "active"),
-        used: invites.filter((invite) => invite.status === "used"),
-        expired: invites.filter((invite) => invite.status === "expired"),
-        revoked: invites.filter((invite) => invite.status === "revoked"),
-    }), [invites]);
 
     const groupedMembers = useMemo(() => {
         const pending = pendingMembers.length > 0
@@ -91,19 +81,13 @@ export function FoundingOnboardingAdminPanel({
         setError("");
         try {
             const headers = { Authorization: `Bearer ${accessToken}` };
-            const [inviteRes, memberRes] = await Promise.all([
-                fetch(`/api/launch/founding-invites?userId=${encodeURIComponent(userId)}`, { headers }),
-                fetch(`/api/launch/founding-members?userId=${encodeURIComponent(userId)}`, { headers }),
-            ]);
-            const inviteJson = await inviteRes.json().catch(() => ({}));
+            const memberRes = await fetch(`/api/launch/founding-members?userId=${encodeURIComponent(userId)}`, { headers });
             const memberJson = await memberRes.json().catch(() => ({}));
-            if (!inviteRes.ok) throw new Error(inviteJson.error || "Failed to load invites.");
             if (!memberRes.ok) throw new Error(memberJson.error || "Failed to load founding members.");
             const nextMembers = (memberJson.members || []) as FoundingMemberAdminRow[];
             const nextPending = Array.isArray(memberJson.pending)
                 ? memberJson.pending as FoundingMemberAdminRow[]
                 : nextMembers.filter((member) => member.approval_status === "pending");
-            setInvites(inviteJson.invites || []);
             setMembers(nextMembers);
             setPendingMembers(nextPending);
         }
@@ -112,57 +96,6 @@ export function FoundingOnboardingAdminPanel({
         }
         finally {
             setLoading(false);
-        }
-    }
-
-    async function createInvite() {
-        setBusyAction("create");
-        setError("");
-        try {
-            const response = await fetch("/api/launch/founding-invites", {
-                method: "POST",
-                headers: {
-                    Authorization: `Bearer ${accessToken}`,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify(authBody(userId, accessToken, refreshToken, {
-                    intendedRole: role,
-                    expiresAt: expiresAt || undefined,
-                })),
-            });
-            const json = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(json.error || "Invite creation failed.");
-            await loadData();
-        }
-        catch (createError) {
-            setError(createError instanceof Error ? createError.message : "Invite creation failed.");
-        }
-        finally {
-            setBusyAction("");
-        }
-    }
-
-    async function revokeInvite(inviteId: string) {
-        setBusyAction(`revoke-${inviteId}`);
-        setError("");
-        try {
-            const response = await fetch("/api/launch/founding-invites", {
-                method: "PATCH",
-                headers: {
-                    Authorization: `Bearer ${accessToken}`,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify(authBody(userId, accessToken, refreshToken, { inviteId, action: "revoke" })),
-            });
-            const json = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(json.error || "Invite revoke failed.");
-            await loadData();
-        }
-        catch (revokeError) {
-            setError(revokeError instanceof Error ? revokeError.message : "Invite revoke failed.");
-        }
-        finally {
-            setBusyAction("");
         }
     }
 
@@ -227,12 +160,12 @@ export function FoundingOnboardingAdminPanel({
     return (
         <section className="stability-panel founding-onboarding-panel">
             <div className="panel-title-row">
-                <h3>Founding Beta Onboarding</h3>
-                <span>{groupedMembers.pending.length} pending | {groupedInvites.active.length} active invites</span>
+                <h3>Beta Onboarding &amp; Approvals</h3>
+                <span>{groupedMembers.pending.length} pending</span>
             </div>
 
             <div className="founding-onboarding-actions">
-                <button onClick={() => void loadData()} type="button" disabled={loading || !accessToken}>
+                <button className="mdb-action-btn mdb-action-btn--secondary" onClick={() => void loadData()} type="button" disabled={loading || !accessToken}>
                     <RefreshCw size={15}/>
                     {loading ? "Loading..." : "Refresh Onboarding"}
                 </button>
@@ -242,28 +175,8 @@ export function FoundingOnboardingAdminPanel({
 
             <div className="founding-onboarding-grid">
                 <article className="founding-onboarding-card">
-                    <h4>Create Invite</h4>
-                    <label>
-                        <span>Role</span>
-                        <select value={role} onChange={(event) => setRole(event.target.value as FoundingRole)}>
-                            <option value="founding_artist">Founding Artist</option>
-                            <option value="founding_producer">Founding Producer</option>
-                            <option value="founding_podcaster">Founding Podcaster</option>
-                        </select>
-                    </label>
-                    <label>
-                        <span>Optional expiration</span>
-                        <input type="datetime-local" value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)}/>
-                    </label>
-                    <button onClick={() => void createInvite()} type="button" disabled={busyAction === "create"}>
-                        <Shield size={15}/>
-                        {busyAction === "create" ? "Creating..." : "Create Single-Use Invite"}
-                    </button>
-                </article>
-
-                <article className="founding-onboarding-card">
                     <h4>Grant Listener Access</h4>
-                    <p>App access for an existing Listener account. No invite, upload, studio, or admin access.</p>
+                    <p>App access for an existing Listener account. No upload, studio, or admin access.</p>
                     <label>
                         <span>Listener email</span>
                         <input
@@ -275,6 +188,7 @@ export function FoundingOnboardingAdminPanel({
                     </label>
                     {listenerGrantMessage ? <p role="status">{listenerGrantMessage}</p> : null}
                     <button
+                        className="mdb-action-btn mdb-action-btn--primary"
                         onClick={() => void grantListenerAccess()}
                         type="button"
                         disabled={Boolean(busyAction) || !listenerEmail.trim()}
@@ -297,6 +211,7 @@ export function FoundingOnboardingAdminPanel({
                                     </div>
                                     <div className="founding-onboarding-row-actions">
                                         <button
+                                            className="mdb-action-btn mdb-action-btn--primary"
                                             onClick={() => void reviewMember(member.user_id, "approve")}
                                             type="button"
                                             disabled={Boolean(busyAction)}
@@ -304,6 +219,7 @@ export function FoundingOnboardingAdminPanel({
                                             <UserCheck size={14}/> Approve
                                         </button>
                                         <button
+                                            className="mdb-action-btn mdb-action-btn--danger"
                                             onClick={() => void reviewMember(member.user_id, "reject")}
                                             type="button"
                                             disabled={Boolean(busyAction)}
@@ -320,24 +236,6 @@ export function FoundingOnboardingAdminPanel({
 
             <div className="founding-onboarding-columns">
                 <article className="founding-onboarding-card">
-                    <h4>Active Invites</h4>
-                    {groupedInvites.active.map((invite) => (
-                        <div className="founding-onboarding-row" key={invite.id}>
-                            <div>
-                                <strong>{invite.invite_code}</strong>
-                                <span>{foundingRoleLabel(invite.intended_role)}</span>
-                            </div>
-                            <div className="founding-onboarding-row-actions">
-                                <button onClick={() => navigator.clipboard.writeText(invite.invite_code)} type="button"><Copy size={14}/></button>
-                                <button onClick={() => void revokeInvite(invite.id)} type="button" disabled={busyAction === `revoke-${invite.id}`}>
-                                    <XCircle size={14}/> Revoke
-                                </button>
-                            </div>
-                        </div>
-                    ))}
-                </article>
-
-                <article className="founding-onboarding-card">
                     <h4>Approved Members</h4>
                     {groupedMembers.approved.map((member) => (
                         <div className="founding-onboarding-row" key={member.user_id}>
@@ -350,19 +248,8 @@ export function FoundingOnboardingAdminPanel({
                 </article>
 
                 <article className="founding-onboarding-card">
-                    <h4>Used / Expired / Rejected</h4>
-                    {groupedInvites.used.slice(0, 6).map((invite) => (
-                        <div className="founding-onboarding-row" key={invite.id}>
-                            <strong>{invite.invite_code}</strong>
-                            <span>used invite (not an approval)</span>
-                        </div>
-                    ))}
-                    {groupedInvites.expired.slice(0, 4).map((invite) => (
-                        <div className="founding-onboarding-row" key={invite.id}>
-                            <strong>{invite.invite_code}</strong>
-                            <span>expired</span>
-                        </div>
-                    ))}
+                    <h4>Rejected</h4>
+                    {groupedMembers.rejected.length === 0 ? <p>No rejected requests.</p> : null}
                     {groupedMembers.rejected.map((member) => (
                         <div className="founding-onboarding-row" key={member.user_id}>
                             <strong>{memberPrimaryLabel(member)}</strong>

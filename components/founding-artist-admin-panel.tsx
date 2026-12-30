@@ -129,7 +129,7 @@ export function FoundingArtistAdminPanel({
                 />
             </label>
             <div className="founding-artist-admin-actions">
-                <button type="button" onClick={() => void loadTarget()} disabled={loading}>
+                <button className="mdb-action-btn mdb-action-btn--secondary" type="button" onClick={() => void loadTarget()} disabled={loading}>
                     <RefreshCw size={14}/>
                     {loading ? "Loading…" : "Load Artist"}
                 </button>
@@ -152,6 +152,7 @@ export function FoundingArtistAdminPanel({
                     ) : (
                         <div className="founding-artist-admin-actions">
                             <button
+                                className="mdb-action-btn mdb-action-btn--primary"
                                 type="button"
                                 disabled={busyAction !== "" || profile.isFoundingArtist}
                                 onClick={() => void runAction("grant")}
@@ -160,6 +161,7 @@ export function FoundingArtistAdminPanel({
                                 Grant Founding Artist
                             </button>
                             <button
+                                className="mdb-action-btn mdb-action-btn--danger"
                                 type="button"
                                 disabled={busyAction !== "" || !profile.isFoundingArtist}
                                 onClick={() => void runAction("remove")}

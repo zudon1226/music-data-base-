@@ -60,9 +60,10 @@ record(
 );
 record("signup welcome copy for listeners", page.includes("Welcome to Music Data Base. Your listener account is ready."));
 record(
-    "creator self-signup env flag wired",
-    creatorSelfSignup.includes("NEXT_PUBLIC_CREATOR_SELF_SIGNUP_ENABLED")
-        && page.includes("isCreatorSelfSignupEnabled"),
+    "creator self-signup does not depend on invite UI gating",
+    creatorSelfSignup.includes("isSelfServeCreatorSignupType")
+        && !page.includes("isCreatorSelfSignupEnabled")
+        && !page.includes("/api/founding-invites/"),
 );
 record("tampering lock preserved", read("lib/signup-account-type-trust.ts").includes("lockSignupAccountTypeAtRegistration"));
 record("creator upload agreement preserved", read("lib/legal-acceptance-service.ts").includes("requireCurrentCreatorUploadAgreement"));

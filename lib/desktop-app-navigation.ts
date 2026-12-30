@@ -11,6 +11,7 @@ export type DesktopNavView =
     | "Home"
     | "Marketplace"
     | "Podcasts"
+    | "Mixtapes"
     | "Sales"
     | "License History"
     | "Trending"
@@ -71,6 +72,7 @@ export const DESKTOP_NAV_ITEMS: DesktopNavItemDefinition[] = [
     { view: "Home" },
     { view: "Marketplace" },
     { view: "Podcasts" },
+    { view: "Mixtapes" },
     { view: "Ringtone Marketplace" },
     { view: "My Purchased Ringtones" },
     { view: "Favorite Ringtones" },
@@ -139,11 +141,12 @@ export function listVisibleDesktopNavItems(context: DesktopNavAccessContext) {
     return DESKTOP_NAV_ITEMS.filter((item) => canAccessNavView(item.view, capabilities));
 }
 
-/** Mobile horizontal nav order (≤820px). Home → Marketplace → Podcasts → Library first. */
+/** Mobile horizontal nav order (≤820px). Home → Marketplace → Podcasts → Mixtapes → Library first. */
 export const MOBILE_NAV_VIEW_ORDER: DesktopNavView[] = [
     "Home",
     "Marketplace",
     "Podcasts",
+    "Mixtapes",
     "Library",
     "Liked",
     "Following",
@@ -176,6 +179,13 @@ export function listVisibleMobileNavItems(context: DesktopNavAccessContext) {
         if (!MOBILE_NAV_VIEW_ORDER.includes(item.view)) ordered.push(item);
     }
     return ordered;
+}
+
+/** Nav labels shown as-is in every locale (no translation key exists for them yet). */
+export const FIXED_LABEL_NAV_VIEWS: readonly DesktopNavView[] = ["Podcasts", "Podcast Studio", "Mixtapes"];
+
+export function isFixedLabelNavView(view: DesktopNavView) {
+    return FIXED_LABEL_NAV_VIEWS.includes(view);
 }
 
 export function mobileNavShortLabel(view: DesktopNavView, fullLabel: string): string {

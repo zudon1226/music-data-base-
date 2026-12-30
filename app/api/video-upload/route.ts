@@ -23,6 +23,13 @@ import {
     resolveOwnedMetadataIdempotentReplay,
 } from "@/lib/upload-metadata-idempotency";
 import { validateUserOwnedStoragePath } from "@/lib/upload-storage-path-guard";
+import { creditsFromLegacyFields } from "@/lib/producer-credits";
+import {
+    applyLegacyProducerFieldsFromCredits,
+    enrichProducerCreditsFromRegistry,
+    producerCreditsColumnFallbackBlocked,
+    readProducerCreditsBody,
+} from "@/lib/producer-credits-server";
 import { buildPersistedVideoUrlForUpload } from "@/lib/supabase-storage-upload";
 import {
     isPermanentPublicVideoStorageUrl,
@@ -753,6 +760,7 @@ const OPTIONAL_VIDEO_INSERT_COLUMNS = [
     "views",
     "likes",
     "created_at",
+    "producer_credits",
 ];
 
 const VIDEO_INSERT_SELECT_COLUMNS = [
@@ -867,6 +875,12 @@ async function insertVideoRowWithFallback(supabase: ReturnType<typeof getSupabas
             continue;
         }
         nextRow = { ...nextRow };
+        if (missingColumns.includes("producer_credits")) {
+            const blocked = producerCreditsColumnFallbackBlocked(nextRow);
+            if (blocked.blocked) {
+                return { data: null, error: { message: blocked.error } };
+            }
+        }
         for (const column of missingColumns) {
             delete nextRow[column];
         }
@@ -1102,6 +1116,21 @@ async function saveVideoMetadata(request: Request, body: Record<string, unknown>
         created_at: createdAt,
     };
 
+    const supabaseForCredits = getSupabaseLibraryClient();
+    const creditsParsed = readProducerCreditsBody(body);
+    if (!creditsParsed.ok) {
+        return jsonResponse({ error: creditsParsed.error }, 400);
+    }
+    let producerCredits = creditsParsed.credits;
+    if (producerCredits.length === 0) {
+        producerCredits = creditsFromLegacyFields(producerName, producerProfileId || producerId);
+    }
+    if (producerCredits.length > 0) {
+        producerCredits = await enrichProducerCreditsFromRegistry(supabaseForCredits, producerCredits);
+        applyLegacyProducerFieldsFromCredits(videoRow, producerCredits);
+        videoRow.producer_name = videoRow.producer;
+    }
+
     console.log("[api/video-upload] VIDEO METADATA INSERT", {
         authUserId,
         bucket: VIDEOS_BUCKET,
@@ -1143,9 +1172,13 @@ async function saveVideoMetadata(request: Request, body: Record<string, unknown>
             }, uniqueReplay.lookupError.status);
         }
         if (!isPostgresUniqueViolation(insertError)) {
+            const insertErrorMessage = getErrorMessage(videoInsert.error || "Supabase inserted no video row.");
+            if (insertErrorMessage.includes("producer_credits database column")) {
+                return jsonResponse({ error: insertErrorMessage }, 503);
+            }
             const cleanupError = cleanupOnFailure ? await cleanupUploadedVideoObject(supabase, validatedStoragePath) : null;
             return jsonResponse({
-                error: getErrorMessage(videoInsert.error || "Supabase inserted no video row."),
+                error: insertErrorMessage,
                 details: {
                     ...((getErrorDetails(videoInsert.error) || {}) as Record<string, unknown>),
                     insertPayload: videoRow,

@@ -79,6 +79,8 @@ export const paMessages: LocaleMessageDictionary = {
             profile: "ਪ੍ਰੋਫਾਈਲ",
             artistDashboard: "ਕਲਾਕਾਰ ਡੈਸ਼ਬੋਰ੍ਡ",
             producerDashboard: "ਨਿਰ੍ਮਾਤਾ ਡੈਸ਼ਬੋਰ੍ਡ",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "ਪ੍ਲੇਟਫ਼੉ਰ੍ਮ ਨਿਯਂਤ੍ਰਣ ਕੇਂਦ੍ਰ",
             artistProfile: "ਕਲਾਕਾਰ ਪ੍ਰੋਫ਼ਾਇਲ",
             producerProfile: "ਨਿਰ੍ਮਾਤਾ ਪ੍ਰੋਫ਼ਾਇਲ",

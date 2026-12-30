@@ -79,6 +79,8 @@ export const elMessages: LocaleMessageDictionary = {
             profile: "Προφίλ",
             artistDashboard: "Πίνακας καλλιτέχνη",
             producerDashboard: "Πίνακας παραγωγού",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Κέντρο ελέγχου πλατφόρμας",
             artistProfile: "Προφίλ καλλιτέχνη",
             producerProfile: "Προφίλ παραγωγού",

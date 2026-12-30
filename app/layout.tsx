@@ -1,5 +1,7 @@
 import "./globals.css";
 import "./mdb-theme.css";
+import "./mdb-action-buttons.css";
+import "./mdb-home-mixtapes.css";
 import "../components/desktop-media-list-row.css";
 import type { Metadata, Viewport } from "next";
 import { RegisterPwaServiceWorker } from "../components/pwa/register-service-worker";

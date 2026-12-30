@@ -79,6 +79,8 @@ export const neMessages: LocaleMessageDictionary = {
             profile: "प्रोफाइल",
             artistDashboard: "कलाकार ड्यासबोर्ड",
             producerDashboard: "निर्माता ड्यासबोर्ड",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "प्लेटफर्म नियन्त्रण केन्द्र",
             artistProfile: "कलाकार प्रोफाइल",
             producerProfile: "निर्माता प्रोफाइल",

@@ -2,7 +2,10 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { invalidateDesktopSupabaseAuthClient } from "@/lib/supabase-auth-client";
-import { prepareSupabaseAuthStorageForNativeBoot } from "@/lib/supabase-auth-storage";
+import {
+    markSupabaseAuthStorageBiometricMode,
+    prepareSupabaseAuthStorageForNativeBoot,
+} from "@/lib/supabase-auth-storage";
 import { invalidateDesktopSupabaseSingleton } from "@/lib/supabase-singleton-reset";
 import { registerBiometricAppLifecycleLock } from "@/lib/biometric-session/app-lifecycle";
 
@@ -15,10 +18,21 @@ export function BiometricSessionBootstrap({ children }: { children: ReactNode })
         let active = true;
         let teardownLifecycle: (() => void) | undefined;
         void (async () => {
-            await prepareSupabaseAuthStorageForNativeBoot();
+            try {
+                await prepareSupabaseAuthStorageForNativeBoot();
+            }
+            catch {
+                // A missing or failing native plugin must not leave a blank app: fall back to password sign-in.
+                markSupabaseAuthStorageBiometricMode(false);
+            }
             invalidateDesktopSupabaseAuthClient();
             invalidateDesktopSupabaseSingleton();
-            teardownLifecycle = await registerBiometricAppLifecycleLock();
+            try {
+                teardownLifecycle = await registerBiometricAppLifecycleLock();
+            }
+            catch {
+                teardownLifecycle = undefined;
+            }
             if (!active) {
                 teardownLifecycle?.();
                 return;

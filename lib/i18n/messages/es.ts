@@ -79,6 +79,8 @@ export const esMessages: LocaleMessageDictionary = {
             profile: "Perfil",
             artistDashboard: "Panel de artista",
             producerDashboard: "Panel de productor",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Centro de control de la plataforma",
             artistProfile: "Perfil de artista",
             producerProfile: "Perfil de productor",

@@ -1,10 +1,8 @@
 "use client";
 
-import { type FormEvent } from "react";
-import { Clock3, ShieldX, TicketCheck } from "lucide-react";
+import { Clock3, ShieldX } from "lucide-react";
 import { useTranslation } from "../lib/i18n/provider";
 import {
-    FOUNDING_INVITE_REQUIRED_MESSAGE,
     FOUNDING_PENDING_MESSAGE,
     FOUNDING_REJECTED_MESSAGE,
     LISTENER_LAUNCH_WAITLIST_MESSAGE,
@@ -14,17 +12,14 @@ import {
     type FoundingRole,
 } from "../lib/founding-onboarding";
 
+const ACCOUNT_ACCESS_BLOCKED_MESSAGE =
+    "This account cannot open Music Data Base yet. Confirm your email address, then sign in again or contact support.";
+
 type FoundingMemberGateProps = {
     approvalStatus: FoundingApprovalStatus | "blocked" | "waitlist";
     foundingRole: FoundingRole | null;
     displayName?: string;
     blockedMessage?: string;
-    inviteCode?: string;
-    onInviteCodeChange?: (value: string) => void;
-    onRedeemInvite?: () => void | Promise<void>;
-    redeemBusy?: boolean;
-    redeemMessage?: string;
-    redeemMessageTone?: "success" | "error" | "";
     onLogout: () => void;
 };
 
@@ -33,12 +28,6 @@ export function FoundingMemberGate({
     foundingRole,
     displayName,
     blockedMessage,
-    inviteCode = "",
-    onInviteCodeChange,
-    onRedeemInvite,
-    redeemBusy = false,
-    redeemMessage = "",
-    redeemMessageTone = "",
     onLogout,
 }: FoundingMemberGateProps) {
     const { t } = useTranslation();
@@ -51,23 +40,13 @@ export function FoundingMemberGate({
             : pending
                 ? FOUNDING_PENDING_MESSAGE
                 : blocked
-                    ? FOUNDING_INVITE_REQUIRED_MESSAGE
+                    ? ACCOUNT_ACCESS_BLOCKED_MESSAGE
                     : FOUNDING_REJECTED_MESSAGE);
     const title = waitlist
         ? LISTENER_LAUNCH_WAITLIST_TITLE
         : pending
             ? t("auth.approvalPending")
-            : blocked
-                ? t("auth.inviteRequired")
-                : t("auth.accessNotApproved");
-    const showRedeemForm = blocked && Boolean(onRedeemInvite) && Boolean(onInviteCodeChange);
-
-    function handleRedeemSubmit(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        if (redeemBusy || !onRedeemInvite) return;
-        void onRedeemInvite();
-    }
-
+            : t("auth.accessNotApproved");
     return (
         <main className="founding-gate-page">
             <section className="founding-gate-panel">
@@ -85,47 +64,6 @@ export function FoundingMemberGate({
                         <p className="founding-gate-meta founding-gate-user">{t("auth.signedInAs", { name: displayName })}</p>
                     ) : null}
                 </div>
-
-                {showRedeemForm ? (
-                    <form className="founding-gate-redeem-form" onSubmit={handleRedeemSubmit}>
-                        <label className="founding-gate-field" htmlFor="founding-gate-invite-code">
-                            <span>{t("auth.inviteCode")}</span>
-                            <input
-                                id="founding-gate-invite-code"
-                                name="inviteCode"
-                                autoComplete="off"
-                                spellCheck={false}
-                                value={inviteCode}
-                                onChange={(event) => onInviteCodeChange?.(event.target.value.toUpperCase())}
-                                placeholder={t("auth.inviteCodePlaceholder")}
-                                disabled={redeemBusy}
-                            />
-                        </label>
-                        {redeemMessage ? (
-                            <p
-                                className={`founding-gate-message${
-                                    redeemMessageTone === "success" ? " is-success" : ""
-                                }${redeemMessageTone === "error" ? " is-error" : ""}`}
-                                role="status"
-                            >
-                                {redeemMessage}
-                            </p>
-                        ) : null}
-                        <button className="founding-gate-redeem-button" disabled={redeemBusy} type="submit">
-                            <TicketCheck size={17}/>
-                            {redeemBusy ? t("common.working") : t("auth.redeemInvite")}
-                        </button>
-                    </form>
-                ) : redeemMessage ? (
-                    <p
-                        className={`founding-gate-message founding-gate-message-standalone${
-                            redeemMessageTone === "success" ? " is-success" : ""
-                        }${redeemMessageTone === "error" ? " is-error" : ""}`}
-                        role="status"
-                    >
-                        {redeemMessage}
-                    </p>
-                ) : null}
 
                 <button className="founding-gate-signout" onClick={onLogout} type="button">
                     {t("auth.signOut")}
@@ -204,91 +142,11 @@ export function FoundingMemberGate({
                 font-weight: 700;
               }
 
-              .founding-gate-redeem-form {
-                display: flex;
-                flex-direction: column;
-                gap: 0;
-                margin: 16px 0 0;
-                text-align: left;
-              }
-
-              .founding-gate-field {
-                display: grid;
-                gap: 6px;
-                margin: 0;
-              }
-
-              .founding-gate-field span {
-                color: var(--mdb-text-secondary);
-                font-size: 11px;
-                font-weight: 900;
-                text-transform: uppercase;
-                letter-spacing: 0.02em;
-              }
-
-              .founding-gate-redeem-form input,
-              .founding-gate-redeem-button,
               .founding-gate-signout {
                 min-height: 44px;
                 height: 44px;
                 border-radius: 8px;
                 font: inherit;
-              }
-
-              .founding-gate-redeem-form input {
-                width: 100%;
-                border: 1px solid #263c78;
-                background: var(--mdb-bg);
-                color: white;
-                padding: 0 12px;
-                outline: none;
-              }
-
-              .founding-gate-redeem-form input:focus {
-                border-color: var(--mdb-green);
-              }
-
-              .founding-gate-message {
-                margin: 8px 0 0;
-                color: var(--mdb-gold);
-                font-size: 13px;
-                font-weight: 800;
-                line-height: 1.3;
-                text-align: center;
-              }
-
-              .founding-gate-message-standalone {
-                margin-top: 16px;
-              }
-
-              .founding-gate-message.is-success {
-                color: #4ade80;
-              }
-
-              .founding-gate-message.is-error {
-                color: var(--mdb-gold);
-              }
-
-              .founding-gate-redeem-button {
-                width: 100%;
-                margin: 12px 0 0;
-                border: 0;
-                background: var(--mdb-green);
-                color: var(--mdb-bg);
-                font-weight: 900;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                gap: 8px;
-                cursor: pointer;
-              }
-
-              .founding-gate-redeem-button:disabled {
-                opacity: 0.7;
-                cursor: wait;
-              }
-
-              .founding-gate-signout {
                 width: 100%;
                 margin: 16px 0 0;
                 border: 0;

@@ -10,6 +10,7 @@ export const PRODUCERS_HARNESS_OTHER_USER_ID = "22222222-2222-4222-8222-22222222
 export const PRODUCERS_HARNESS_PERSONA_LISTENER = "listener";
 export const PRODUCERS_HARNESS_PERSONA_FOUNDING_LISTENER = "founding_listener";
 export const PRODUCERS_HARNESS_PERSONA_PLATFORM_OWNER = "platform_owner";
+export const PRODUCERS_HARNESS_PERSONA_UNCONFIRMED_OWNER_EMAIL = "unconfirmed_owner_email";
 
 function isFile(filePath) {
     try {
@@ -145,6 +146,10 @@ export function isUuid(value) {
 export function isPlatformOwnerEmail(email) {
   return String(email || "").trim().toLowerCase() === PLATFORM_OWNER_EMAIL;
 }
+export function isConfirmedPlatformOwnerUser(user) {
+  if (!user || !isPlatformOwnerEmail(user.email)) return false;
+  return Boolean(user.email_confirmed_at || user.confirmed_at);
+}
 export async function isPlatformOwnerUserId() { return false; }
 export function getPublicSiteUrl() { return "http://127.0.0.1:3000"; }
 export function getSupabaseLibraryClient() { return getSupabaseServerClient(); }
@@ -172,11 +177,14 @@ export function getSupabaseServerClient() {
       admin: {
         getUserById: async () => {
           const persona = readHarnessPersona();
-          const email = persona === ${JSON.stringify("platform_owner")}
-            ? PLATFORM_OWNER_EMAIL
-            : "listener@example.com";
+          const ownerAddress = persona === ${JSON.stringify("platform_owner")}
+            || persona === ${JSON.stringify("unconfirmed_owner_email")};
+          const email = ownerAddress ? PLATFORM_OWNER_EMAIL : "listener@example.com";
+          const email_confirmed_at = persona === ${JSON.stringify("unconfirmed_owner_email")}
+            ? null
+            : "2020-01-01T00:00:00.000Z";
           return {
-            data: { user: { id: USER_ID, email, user_metadata: {} } },
+            data: { user: { id: USER_ID, email, email_confirmed_at, user_metadata: {} } },
             error: null,
           };
         },
@@ -240,6 +248,10 @@ export async function findAdminUserByEmail() { return null; }
     ["/lib/supabase-config.ts", `
 export function readSupabaseProjectUrl() { return "https://example.supabase.co"; }
 export function readSupabaseAnonKey() { return "anon-test-key"; }
+export const PREVIEW_STAGING_SUPABASE_PROJECT_REF = "harness-staging-ref";
+export function resolveServerSupabaseProjectSelection() {
+  return { mode: "production", projectRef: "harness-production-ref", projectUrl: "https://example.supabase.co" };
+}
 `],
 ]);
 

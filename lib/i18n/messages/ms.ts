@@ -79,6 +79,8 @@ export const msMessages: LocaleMessageDictionary = {
             profile: "Profil",
             artistDashboard: "Papan Pemuka Artis",
             producerDashboard: "Papan Pemuka Pengeluar",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Pusat Kawalan Platform",
             artistProfile: "Profil Artis",
             producerProfile: "Profil Pengeluar",

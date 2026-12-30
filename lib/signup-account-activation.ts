@@ -4,12 +4,7 @@
  * Auth metadata intent alone never grants capabilities.
  */
 
-import {
-    buildAuthUserMetadataAdminPatch,
-    sanitizeAuthUserMetadata,
-} from "@/lib/auth-user-metadata";
 import { loadFoundingMemberByUserId } from "@/lib/founding-access";
-import { redeemFoundingInvite } from "@/lib/founding-invite-service";
 import { getSignupRequiredPolicyTypes, LEGAL_POLICY_VERSION } from "@/lib/legal-policies";
 import { listUserLegalAcceptances } from "@/lib/legal-acceptance-service";
 import { repairAuthUserMetadata } from "@/lib/sync-auth-user-metadata";
@@ -35,7 +30,6 @@ export type SignupActivationStatus =
     | "listener"
     | "needs_legal"
     | "needs_email_confirmation"
-    | "needs_invite_redeem"
     | "pending_approval"
     | "rejected"
     | "activated"
@@ -140,7 +134,6 @@ export async function resumeSignupAccountActivation(options: {
     supabase: SupabaseClient;
     userId: string;
     email?: string;
-    inviteCode?: string;
     displayName?: string;
 }) {
     const email = String(options.email || "").trim();
@@ -166,39 +159,12 @@ export async function resumeSignupAccountActivation(options: {
 
     const { createPendingCreatorAccessRequest, revokeUnapprovedCreatorPrivileges } = await import("@/lib/founding-invite-service");
     let member = await loadFoundingMemberByUserId(options.supabase, options.userId);
-    let requested = await resolveTrustedSignupAccountType({
+    const requested = await resolveTrustedSignupAccountType({
         supabase: options.supabase,
         userId: options.userId,
         member,
         metadataRequestedAccountType: metadata.requestedAccountType,
     });
-
-    const pendingCode = String(options.inviteCode || metadata.pendingInviteCode || "").trim();
-    if (!member && pendingCode && requested !== "listener") {
-        const redeemed = await redeemFoundingInvite({
-            supabase: options.supabase,
-            userId: options.userId,
-            email,
-            displayName,
-            rawCode: pendingCode,
-            accountType: requested,
-        });
-        if (redeemed.ok) {
-            member = await loadFoundingMemberByUserId(options.supabase, options.userId);
-            const cleanMeta = sanitizeAuthUserMetadata(metadata);
-            delete cleanMeta.pendingInviteCode;
-            const adminPatch = buildAuthUserMetadataAdminPatch(metadata, cleanMeta);
-            await options.supabase.auth.admin.updateUserById(options.userId, {
-                user_metadata: adminPatch,
-            }).catch(() => undefined);
-            requested = await resolveTrustedSignupAccountType({
-                supabase: options.supabase,
-                userId: options.userId,
-                member,
-                metadataRequestedAccountType: metadata.requestedAccountType,
-            });
-        }
-    }
 
     if (metadataClaimsCreatorEscalation(requested, metadata.requestedAccountType)) {
         await revokeUnapprovedCreatorPrivileges({

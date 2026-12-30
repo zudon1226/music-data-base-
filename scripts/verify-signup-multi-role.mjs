@@ -22,7 +22,7 @@ function read(rel) {
 
 function main() {
     const helper = read("lib/signup-account-type.ts");
-    const inviteService = read("lib/founding-invite-service.ts");
+    const activation = read("lib/signup-account-activation.ts");
 
     record(
         "artist_producer grants both creator roles",
@@ -31,8 +31,8 @@ function main() {
     );
 
     record(
-        "approval loops grants.userRoles (multi upsert)",
-        /for \(const role of grants\.userRoles\)[\s\S]*?user_roles[\s\S]*?onConflict:\s*"user_id,role"/.test(inviteService),
+        "signup activation loops grants.userRoles (multi upsert)",
+        /for \(const role of grants\.userRoles\)[\s\S]*?user_roles[\s\S]*?onConflict:\s*"user_id,role"/.test(activation),
     );
 
     record(

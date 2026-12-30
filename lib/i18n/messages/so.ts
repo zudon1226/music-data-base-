@@ -79,6 +79,8 @@ export const soMessages: LocaleMessageDictionary = {
             profile: "Muuqaalka",
             artistDashboard: "Guddiga fanaanka",
             producerDashboard: "Guddiga soo saaraha",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Xarunta xakamaynta madal",
             artistProfile: "Muuqaalka fanaanka",
             producerProfile: "Muuqaalka soo saaraha",

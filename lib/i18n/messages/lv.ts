@@ -79,6 +79,8 @@ export const lvMessages: LocaleMessageDictionary = {
             profile: "Profils",
             artistDashboard: "Izpildītāja panelis",
             producerDashboard: "Producenta panelis",
+        creatorStudio: "Creator Studio",
+        podcastStudio: "Podcast Studio",
             platformControlCenter: "Platformas vadības centrs",
             artistProfile: "Izpildītāja profils",
             producerProfile: "Producenta profils",
