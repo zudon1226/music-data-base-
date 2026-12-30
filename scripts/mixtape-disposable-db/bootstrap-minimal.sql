@@ -43,6 +43,23 @@ create table if not exists public.songs (
   created_at timestamptz not null default now()
 );
 
+-- Supabase-compatible JWT helpers for disposable RLS (never Staging/Production).
+create or replace function auth.uid()
+returns uuid
+language sql
+stable
+as $$
+  select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
+$$;
+
+create or replace function auth.role()
+returns text
+language sql
+stable
+as $$
+  select coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), 'anon');
+$$;
+
 create or replace function public.is_platform_admin(check_user_id uuid)
 returns boolean language sql stable as $$
   select exists (
@@ -52,11 +69,43 @@ returns boolean language sql stable as $$
   );
 $$;
 
+create or replace function public.is_platform_admin()
+returns boolean
+language sql
+stable
+as $$
+  select public.is_platform_admin(auth.uid());
+$$;
+
 create or replace function public.can_upload_creator_content(check_user_id uuid)
 returns boolean language sql stable as $$
   select exists (
     select 1 from public.profiles p
     where (p.id = check_user_id or p.user_id = check_user_id)
-      and lower(p.account_type) in ('artist','producer','artist_pro','creator_free','artist_pro','producer_pro','admin','founding_artist','founding_producer')
+      and lower(p.account_type) in ('artist','producer','artist_pro','creator_free','artist_pro','producer_pro','admin','founding_artist','founding_producer','dj','founding_dj')
   );
 $$;
+
+do $$ begin
+  create role anon nologin noinherit;
+exception when duplicate_object then null;
+end $$;
+
+do $$ begin
+  create role authenticated nologin noinherit;
+exception when duplicate_object then null;
+end $$;
+
+do $$ begin
+  create role service_role nologin noinherit bypassrls;
+exception when duplicate_object then null;
+end $$;
+
+grant usage on schema public to anon, authenticated, service_role;
+grant usage on schema auth to anon, authenticated, service_role;
+
+do $$ begin
+  create role mixtape_rls_probe login password 'mixtape_disposable_rls_only' in role authenticated;
+exception when duplicate_object then null;
+end $$;
+grant connect on database mdb_mixtape_disposable to mixtape_rls_probe;

@@ -2,8 +2,8 @@
 
 **Branch:** `feature/mixtape-dj-sound-system` (draft [PR #31](https://github.com/zudon1226/music-data-base-/pull/31))  
 **Parent integration base:** `phase-10s82-mobile-admin-signup` ([PR #30](https://github.com/zudon1226/music-data-base-/pull/30) — untouched)  
-**Prior baseline commit (Phase 4):** `314af85`  
-**Qualification date:** 2026-12-30  
+**Qualification commits:** `d821ab3` (gates) → **runtime qualification** (this revision)  
+**Qualification date:** 2026-12-30 (runtime re-run after Docker group fix)  
 **Scope:** Runtime verification, defect correction, release qualification only. No Staging/Production migration apply, no paid fingerprint vendors, no monetization unlock.
 
 ---
@@ -17,8 +17,9 @@
 | Docker CLI | Installed (29.10.1) |
 | Docker daemon | Running (CLI can reach API when socket permitted) |
 | Current user | `music_data_base` (uid 1000) |
-| Groups | **not** in `docker` (`root:docker` on `/var/run/docker.sock`, mode `660`) |
-| Passwordless `sudo docker` | **No** (sudo requires interactive password) |
+| Groups | **in** `docker` (`docker:x:986:music_data_base`) |
+| Passwordless `sudo docker` | **No** (not required once in `docker` group) |
+| Coexistent Supabase local stack | `supabase_db_AI-Video-Studio` on **54322** — **not** used by mixtape disposable runner |
 | Rootless Docker | Not configured |
 | Host `psql` | Not installed |
 | Supabase CLI | Not installed |
@@ -51,24 +52,37 @@ DOCKER_BIN='sudo docker' npm run verify:mixtape:disposable-db
 
 **Preflight:** `node scripts/mixtape-phase5-runtime-preflight.mjs` (read-only JSON report; exit `2` when socket denied).
 
+### Isolation verification (pre-migration)
+
+Executed inside `run-mixtape-disposable-db.mjs` before any SQL apply:
+
+- Container name **`mdb-mixtape-disposable-pg`** only (separate from `supabase_db_*`).
+- Database **`mdb_mixtape_disposable`** recreated via `DROP DATABASE` / `CREATE DATABASE` each run.
+- Host port **`55432`** (refuses 54321/54322/5432 bindings).
+- Identity fingerprint: **`41ce8d5971cbed4212c2e33ab2bf2f96`** (`md5(database || 'mdb-mixtape-disposable-v1')`).
+
 ### Actual migration execution results
 
-**Blocked on this host:** Docker API permission denied; non-interactive `sudo` unavailable.
+Command: **`npm run verify:mixtape:disposable-db`** — **PASS** (2026-12-30).
 
-| Step | Status |
+| Step | Result |
 |------|--------|
-| Bootstrap `bootstrap-minimal.sql` | Not run (blocked) |
-| Phase 1 `202611181000_mixtape_phase1_foundation.sql` | Not run (blocked) |
-| Phase 2 `202612302200_mixtape_phase2_dj_copyright.sql` | Not run (blocked) |
-| Phase 4 `202612304000_mixtape_phase4_dmca_enforcement.sql` | Not run (blocked) |
-| Post-apply SQL gates (`mixtape_is_publicly_listable`, expired/synthetic fixtures) | Not run (blocked) |
-| Migration failure recovery probe (intentional `psql` abort) | Not run (blocked) |
+| Bootstrap + `auth.uid()` / `is_platform_admin()` disposable stubs | Applied |
+| Phase 1 `202611181000_mixtape_phase1_foundation.sql` | Applied |
+| Phase 2 `202612302200_mixtape_phase2_dj_copyright.sql` | Applied |
+| Phase 4 `202612304000_mixtape_phase4_dmca_enforcement.sql` | Applied |
+| Disposable API grants `post-migrate-api-grants.sql` | Applied |
+| DJ draft non-listable + publish trigger rejection | Verified |
+| Expired / `synthetic_test_fixture` listable SQL gates | Verified |
+| Migration failure recovery (`ON_ERROR_STOP` divide-by-zero) | Schema intact after abort |
 
-After operator unblocks Docker, expected command:
+Full console capture: `docs/audits/mixtape-phase5-runtime-evidence.md`.
 
-```bash
-npm run verify:mixtape:disposable-db
-```
+### Phase 5 runtime SQL workflow evidence
+
+`scripts/verify-mixtape-phase5-runtime.mjs` — **35/35 PASS** (same log file, JSON record block).
+
+Covers: triggers/RPCs/RLS flags, artist published track + `begin_mixtape_playback_session` + cross-user advance denial, DJ continuous storage path + private listability, publish trigger on uncleared DJ, revoked licensing listability, copyright claim + dispute rows, DMCA notice + takedown + `restoration_at`, repeat-infringer violation/action, RLS on `copyright_notifications` via `mixtape_rls_probe`, storage path ownership checks, signed URL TTL constant (1h).
 
 ---
 
@@ -93,21 +107,24 @@ Also: `npm run verify:layout` — **28/28 PASS**; `npx tsc --noEmit` — **PASS*
 
 ### Phase 5 defects corrected
 
-1. **`scripts/run-mixtape-disposable-db.mjs`** — template literal syntax fix; phase 4 apply; `DOCKER_BIN` support; listable tests for uncleared / expired / `synthetic_test_fixture`; post-failure schema probe.
-2. **`app/page.tsx`** — stop re-pushing the same copyright notification on token refresh (track last notification `id`).
-3. **Regression gates** — `verify-mixtape-security-phase5.mjs`, `verify-mixtape-workflows-phase5.mjs`, `lib/mixtape-security-phase5.test.mjs`.
+1. **Disposable bootstrap** — `auth.uid()` / `auth.role()`, `is_platform_admin()` overload, API roles, `mixtape_rls_probe` for non-superuser RLS probes.
+2. **`run-mixtape-disposable-db.mjs`** — isolation assert, DB reset, publish-trigger-aware listable tests, post-migrate grants.
+3. **`verify-mixtape-phase5-runtime.mjs`** — 35-check runtime harness chained in `verify:mixtape:disposable-db`.
+4. **Lib tests** — `jiti` loader for Node 20 compatibility (`.ts` imports).
+5. **`app/page.tsx`** — copyright notification dedupe on token refresh (`d821ab3`).
 
 ---
 
 ## 3. Functional workflows
 
-| Area | Automated (static) | Live E2E |
-|------|-------------------|----------|
-| Artist mixtape (tracks, cover, draft, publish) | Routes + studio UI wired | **Pending** disposable DB + signed-in dev |
-| DJ continuous upload / tracklist / fingerprint mock | API + studio wired | **Pending** |
-| Copyright claims / rights-holder / catalog auth | APIs + panels | **Pending** |
-| DMCA / counter / takedown / restoration | APIs + admin panel | **Pending** |
-| Repeat infringer | API + policy tests | **Pending** admin role E2E |
+| Area | Disposable SQL runtime | Next.js HTTP + Storage E2E |
+|------|------------------------|---------------------------|
+| Artist mixtape tracks + authorized playback RPC | **PASS** (seeded published track + session advance) | Not run (no local app→disposable Supabase wiring) |
+| DJ continuous upload path + private discovery | **PASS** (storage path + draft + listable gate) | Not run |
+| Copyright claims + disputes | **PASS** (insert rows) | Not run |
+| DMCA takedown + restoration timestamps | **PASS** | Not run |
+| Repeat infringer | **PASS** (violation + warning action) | Not run |
+| Mock fingerprint | Unit/route gates only | Not run against disposable DB |
 
 Mock fingerprint: route keeps `dj_continuous` in `copyright_review_status: pending`; external providers return 403.
 
@@ -128,8 +145,9 @@ Publication: SQL + `evaluateDjLicensingAuthorization` + `mixtape_is_publicly_lis
 | Revoked / expired licensing | Licensing gate tests + disposable listable SQL (pending run) |
 | Mock fingerprint as clearance | Fingerprint route forces DJ pending; security test asserts pending review blocks licensing |
 | Paid vendors | `runFingerprintJob` rejects non-mock providers |
+| RLS copyright notifications | **PASS** (`mixtape_rls_probe` + `SET ROLE authenticated` + JWT sub) |
 
-**Not executed on this host:** Live Supabase RLS mutation harness (`scripts/verify-supabase-rls-security.mjs` with `RLS_VERIFY_MUTATIONS=1` against Staging/Production) — intentionally avoided.
+**Not executed:** Live Supabase RLS mutation harness against Staging/Production; signed Storage URL HTTP probes (requires Supabase storage + app server).
 
 ---
 
@@ -163,9 +181,10 @@ Phase 5 did not claim physical-device parity; browser CDP emulation ≠ store We
 
 ### Engineering
 
-- Disposable Postgres migrations not executed (Docker socket).
-- No signed-in full upload/playback/DMCA E2E on disposable or Preview with migrations applied.
+- **Disposable migration + SQL runtime qualification: complete.**
+- No signed-in **HTTP + Supabase Storage** upload/playback matrix on Preview/Production (app not pointed at disposable Postgres).
 - DMCA statutory deadlines / business-day restoration timers are **modeled in APIs/UI** but require **final legal review** before Production policy.
+- Creator studio regression: `npm run verify:studio` **PASS** (0 failures).
 
 ### Legal / licensing
 
@@ -192,12 +211,14 @@ Phase 5 did not claim physical-device parity; browser CDP emulation ≠ store We
 
 ## 9. Final technical readiness verdict
 
-**NOT ready for Production mixtape/DJ launch.**
+**Phase 5 technical qualification (disposable runtime): PASS.**
 
-**Ready for continued integration** on `feature/mixtape-dj-sound-system` with:
+| Gate | Status |
+|------|--------|
+| `npm run verify:mixtape:disposable-db` (migrations + 35 runtime checks) | **PASS** |
+| `npm run verify:mixtape` (79 static + 6 lib modules) | **PASS** |
+| `npm run verify:studio` | **PASS** |
+| Production / Staging migration apply | **Out of scope — not done** |
+| Production mixtape/DJ launch | **NOT ready** (legal sign-off + isolated non-prod Supabase apply + HTTP/storage E2E still required) |
 
-- Automated static + unit qualification **PASS**
-- Clear operator path to complete disposable DB migration proof
-- PR #31 stacked on #30 with documented merge/conflict plan
-
-**Unblock:** Grant Docker socket access → run `npm run verify:mixtape:disposable-db` → run signed-in E2E on local/Preview with migrations → legal review of DMCA/repeat-infringer policy → then revisit Staging migration apply (still not Production until owner explicitly expands scope).
+**PR #31** is qualified to proceed toward merge **after** PR #30 integration and owner-approved non-Production migration window — still **no deploy** from this task.
