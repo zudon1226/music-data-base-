@@ -27,6 +27,10 @@ export type ResolvedAccountCapabilities = {
     canMyRingtones: boolean;
     /** Listener-only personal ringtones from Library (not marketplace seller tools). */
     canPersonalRingtones: boolean;
+    isDj: boolean;
+    isSoundSystem: boolean;
+    canMixtapeStudio: boolean;
+    canDjStudio: boolean;
 };
 
 const CREATOR_ROLE_TOKENS = new Set([
@@ -106,6 +110,10 @@ export function resolveCapabilitiesFromExplicitRoles(input: {
     const isPodcaster = isAdmin
         || roles.has("podcaster")
         || roles.has("founding_podcaster");
+    const isDj = isAdmin || roles.has("dj") || roles.has("founding_dj");
+    const isSoundSystem = isAdmin || roles.has("sound_system") || roles.has("founding_sound_system");
+    const canMixtapeStudio = isAdmin || isCreator || isDj || isSoundSystem;
+    const canDjStudio = isAdmin || isDj || isSoundSystem;
 
     if (isPlatformOwner || isAdmin) {
         return {
@@ -116,6 +124,10 @@ export function resolveCapabilitiesFromExplicitRoles(input: {
             isProducer: true,
             isPodcaster: true,
             isListenerOnly: false,
+            isDj: true,
+            isSoundSystem: true,
+            canMixtapeStudio: true,
+            canDjStudio: true,
             canUpload: true,
             canPodcastStudio: true,
             canArtistDashboard: true,
@@ -145,7 +157,11 @@ export function resolveCapabilitiesFromExplicitRoles(input: {
         isArtist,
         isProducer,
         isPodcaster,
-        isListenerOnly: !isCreator && !isPodcaster,
+        isDj,
+        isSoundSystem,
+        canMixtapeStudio,
+        canDjStudio,
+        isListenerOnly: !isCreator && !isPodcaster && !isDj && !isSoundSystem,
         canUpload: isCreator,
         canPodcastStudio: isCreator || isPodcaster,
         canArtistDashboard: isArtist,

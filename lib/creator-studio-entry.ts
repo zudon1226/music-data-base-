@@ -24,6 +24,7 @@ export function shouldShowCreatorStudioEntry(access: DesktopNavAccessContext): b
         || capabilities.canPodcastStudio
         || capabilities.canArtistDashboard
         || capabilities.canProducerDashboard
+        || capabilities.canMixtapeStudio
     );
 }
 

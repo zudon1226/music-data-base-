@@ -5,6 +5,8 @@ const FOUNDING_TO_CAPABILITY_ROLE: Record<string, string> = {
     founding_artist: "artist",
     founding_producer: "producer",
     founding_podcaster: "podcaster",
+    founding_dj: "dj",
+    founding_sound_system: "sound_system",
     founding_creator: "creator",
 };
 

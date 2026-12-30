@@ -108,7 +108,11 @@ async function persistRequestedSignupAccountType(options: {
 
 function foundingRoleForSignupAccountType(accountType: SignupAccountType): FoundingRole {
     if (accountType === "podcaster") return "founding_podcaster";
-    return accountType === "producer" ? "founding_producer" : "founding_artist";
+    if (accountType === "dj") return "founding_dj";
+    if (accountType === "sound_system") return "founding_sound_system";
+    if (accountType === "producer") return "founding_producer";
+    if (accountType === "artist" || accountType === "artist_producer") return "founding_artist";
+    return "founding_artist";
 }
 
 /** Ordinary Artist/Producer signup — approved app access, not founding cohort (invite_id stays null). */

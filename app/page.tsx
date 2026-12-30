@@ -20869,6 +20869,8 @@ function PageContent({
               canArtistStudio={shouldShowArtistDashboardControl(desktopNavAccess)}
               canProducerStudio={shouldShowProducerDashboardControl(desktopNavAccess)}
               canPodcastStudio={navCapabilities.canPodcastStudio}
+              canMixtapeStudio={navCapabilities.canMixtapeStudio}
+              canDjStudio={navCapabilities.canDjStudio}
               activeMode={uploadMode}
               brandLogo={BRAND_LOGO}
               onStudioChange={switchCreatorStudio}

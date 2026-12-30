@@ -27,6 +27,18 @@ export const MIXTAPE_COLUMNS = [
     "favorite_count",
     "created_at",
     "updated_at",
+    "mixtape_kind",
+    "copyright_review_status",
+    "allow_public_streaming",
+    "allow_download",
+    "allow_monetization",
+    "rights_basis_code",
+    "upload_rights_basis",
+    "dj_display_name",
+    "selector_display_name",
+    "sound_system_name",
+    "event_name",
+    "recorded_at",
 ].join(",");
 
 export const MIXTAPE_TRACK_COLUMNS = [
@@ -48,6 +60,9 @@ export const MIXTAPE_TRACK_COLUMNS = [
     "published_at",
     "created_at",
     "updated_at",
+    "start_offset_ms",
+    "end_offset_ms",
+    "producer_credits",
 ].join(",");
 
 export const MIXTAPE_CATEGORY_COLUMNS = "id,slug,label,sort_order,is_active,created_at,updated_at";

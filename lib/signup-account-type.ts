@@ -9,6 +9,8 @@ export const SIGNUP_ACCOUNT_TYPES = [
     "producer",
     "artist_producer",
     "podcaster",
+    "dj",
+    "sound_system",
 ] as const;
 
 export type SignupAccountType = (typeof SIGNUP_ACCOUNT_TYPES)[number];
@@ -46,7 +48,7 @@ export function parseSignupAccountTypeInput(value: unknown): {
     if (!normalized) {
         return {
             ok: false,
-            error: "Invalid account type. Choose Listener, Artist, Producer, Artist & Producer, or Podcaster.",
+            error: "Invalid account type. Choose Listener, Artist, Producer, Artist & Producer, Podcaster, DJ, or Sound System.",
         };
     }
     return { ok: true, accountType: normalized };
@@ -84,6 +86,10 @@ export function signupAccountTypeLabel(accountType: SignupAccountType) {
             return "Artist & Producer";
         case "podcaster":
             return "Podcaster";
+        case "dj":
+            return "DJ";
+        case "sound_system":
+            return "Sound System";
         default:
             return "Listener";
     }
@@ -111,6 +117,14 @@ export function resolveSignupAccountTypeGrants(
     }
     if (accountType === "podcaster") {
         const role = founding ? "founding_podcaster" : "podcaster";
+        return { primaryAccountType: role, userRoles: [role] };
+    }
+    if (accountType === "dj") {
+        const role = founding ? "founding_dj" : "dj";
+        return { primaryAccountType: role, userRoles: [role] };
+    }
+    if (accountType === "sound_system") {
+        const role = founding ? "founding_sound_system" : "sound_system";
         return { primaryAccountType: role, userRoles: [role] };
     }
     // Artist & Producer: one user, both creator roles; primary is artist-side.
