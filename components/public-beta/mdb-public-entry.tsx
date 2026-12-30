@@ -64,6 +64,10 @@ const ACTIVITY_ICONS: Record<(typeof PUBLIC_LANDING_ACTIVITIES)[number], Compone
     "Build Playlists": ListMusic,
 };
 
+const MDB_UNIVERSE_HERO_GIF = "/images/mdb-universe-hero.gif";
+const MDB_UNIVERSE_HERO_WEBP = "/images/mdb-universe-hero.webp";
+const MDB_UNIVERSE_HERO_SIZE = 414;
+
 const WAVEFORM_BARS = [18, 34, 52, 28, 64, 40, 76, 48, 30, 58, 82, 44, 66, 36, 54, 24, 70, 42, 60, 32, 50, 20];
 /** Bars hidden behind the central play button are left out so no slivers show around it. */
 const WAVEFORM_PLAY_GAP = new Set([9, 10, 11, 12]);
@@ -75,31 +79,25 @@ const SECTION_LINKS = [
     { id: "mdb-landing-legal", label: "Policies" },
 ] as const;
 
-/** Gold headphones that frame the MDB lettering in the hero. Decorative only. */
-function HeroHeadphones() {
-    const gradientId = useId();
-    const shadeId = useId();
+/** Owner MDB Universe artwork (GIF). Lettering is baked in and stationary; only globe/soundwaves/background animate. */
+function MdbUniverseHeroArt() {
     return (
-        <svg className="mdb-landing-headphones" viewBox="0 0 400 300" aria-hidden focusable="false">
-            <defs>
-                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#fff3b0" />
-                    <stop offset="38%" stopColor="#f2c94c" />
-                    <stop offset="72%" stopColor="#b8861d" />
-                    <stop offset="100%" stopColor="#ffe27a" />
-                </linearGradient>
-                <linearGradient id={shadeId} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#1b2a1f" />
-                    <stop offset="100%" stopColor="#050a07" />
-                </linearGradient>
-            </defs>
-            <path d="M58 206 C58 48, 342 48, 342 206" fill="none" stroke={`url(#${gradientId})`} strokeWidth="18" strokeLinecap="round" />
-            <path d="M80 200 C82 78, 318 78, 320 200" fill="none" stroke={`url(#${gradientId})`} strokeWidth="4" strokeLinecap="round" opacity="0.55" />
-            <rect x="34" y="176" width="62" height="112" rx="28" fill={`url(#${gradientId})`} />
-            <rect x="46" y="190" width="38" height="84" rx="18" fill={`url(#${shadeId})`} />
-            <rect x="304" y="176" width="62" height="112" rx="28" fill={`url(#${gradientId})`} />
-            <rect x="316" y="190" width="38" height="84" rx="18" fill={`url(#${shadeId})`} />
-        </svg>
+        <picture className="mdb-landing-universe-hero-wrap">
+            <source
+                media="(prefers-reduced-motion: reduce)"
+                srcSet={MDB_UNIVERSE_HERO_WEBP}
+                type="image/webp"
+            />
+            <img
+                className="mdb-landing-universe-hero"
+                src={MDB_UNIVERSE_HERO_GIF}
+                alt="Music Data Base — MDB with globe and soundwaves"
+                width={MDB_UNIVERSE_HERO_SIZE}
+                height={MDB_UNIVERSE_HERO_SIZE}
+                decoding="async"
+                fetchPriority="high"
+            />
+        </picture>
     );
 }
 
@@ -206,20 +204,10 @@ export function MdbPublicEntryHub({ onListenerSignup, onCreatorSignup, onLogin, 
                 </nav>
             </header>
 
-            <section className="mdb-landing-hero" aria-labelledby="mdb-landing-hero-title">
+            <section className="mdb-landing-hero" aria-label="Music Data Base">
                 <div className="mdb-landing-hero-glow" aria-hidden />
                 <div className="mdb-landing-hero-stage">
-                    <HeroHeadphones />
-                    <Image
-                        className="mdb-landing-hero-logo"
-                        src={BRAND_LOGO}
-                        alt="Music Data Base gold logo"
-                        width={1254}
-                        height={1254}
-                        sizes="(max-width: 640px) 64px, 96px"
-                        priority
-                    />
-                    <h1 id="mdb-landing-hero-title" className="mdb-landing-hero-title">MDB</h1>
+                    <MdbUniverseHeroArt />
                 </div>
                 <div className="mdb-landing-hero-player">
                     <svg className="mdb-landing-waveform" viewBox="0 0 220 90" preserveAspectRatio="none" aria-hidden focusable="false">
