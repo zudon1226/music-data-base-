@@ -16,7 +16,9 @@ import { readVideoRowForDelete, readVideoRowForUpdate } from "@/lib/video-update
 import {
     applyLegacyProducerFieldsFromCredits,
     enrichProducerCreditsFromRegistry,
+    isProducerCreditsInsertError,
     readProducerCreditsBody,
+    stripProducerCreditsColumn,
 } from "@/lib/producer-credits-server";
 import { serializeProducerCreditsForStorage } from "@/lib/producer-credits";
 export const runtime = "nodejs";
@@ -277,9 +279,14 @@ export async function PATCH(request: Request, { params }: {
                 updates.producer_credits = serializeProducerCreditsForStorage([]);
             }
         }
-        const { error } = await supabase.from("videos").update(updates).eq("id", id);
-        if (error) {
-            if (/video_codec|audio_codec|mobile_compatible/i.test(getErrorMessage(error))) {
+        let updateResult = await supabase.from("videos").update(updates).eq("id", id);
+        if (updateResult.error && isProducerCreditsInsertError(updateResult.error)) {
+            const fallbackUpdates = { ...updates };
+            stripProducerCreditsColumn(fallbackUpdates);
+            updateResult = await supabase.from("videos").update(fallbackUpdates).eq("id", id);
+        }
+        if (updateResult.error) {
+            if (/video_codec|audio_codec|mobile_compatible/i.test(getErrorMessage(updateResult.error))) {
                 const legacyUpdates = { ...updates };
                 delete legacyUpdates.video_codec;
                 delete legacyUpdates.audio_codec;
@@ -292,8 +299,8 @@ export async function PATCH(request: Request, { params }: {
                     return jsonResponse({ ok: true, compatibilitySkipped: true });
                 }
             }
-            console.error("[api/videos/:id] update failed:", error);
-            return jsonResponse({ error: getErrorMessage(error) }, 500);
+            console.error("[api/videos/:id] update failed:", updateResult.error);
+            return jsonResponse({ error: getErrorMessage(updateResult.error) }, 500);
         }
         return jsonResponse({ ok: true });
     }

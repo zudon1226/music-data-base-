@@ -8,7 +8,9 @@ import {
 } from "@/lib/producer-credits";
 import {
     enrichProducerCreditsFromRegistry,
+    isProducerCreditsInsertError,
     readProducerCreditsBody,
+    stripProducerCreditsColumn,
 } from "@/lib/producer-credits-server";
 import {
     cleanupPersistedMediaQueues,
@@ -250,10 +252,15 @@ export async function PATCH(request: Request, { params }: {
                 return jsonResponse({ error: "Only the song owner or its credited producer can change this song's producer credit." }, 403);
             }
         }
-        const { error } = await supabase.from("songs").update(updates).eq("id", id);
-        if (error) {
-            console.error("[api/songs/:id] update failed:", error);
-            return jsonResponse({ error: getErrorMessage(error) }, 500);
+        let updateResult = await supabase.from("songs").update(updates).eq("id", id);
+        if (updateResult.error && isProducerCreditsInsertError(updateResult.error)) {
+            const fallbackUpdates = { ...updates };
+            stripProducerCreditsColumn(fallbackUpdates);
+            updateResult = await supabase.from("songs").update(fallbackUpdates).eq("id", id);
+        }
+        if (updateResult.error) {
+            console.error("[api/songs/:id] update failed:", updateResult.error);
+            return jsonResponse({ error: getErrorMessage(updateResult.error) }, 500);
         }
         return jsonResponse({ ok: true });
     }

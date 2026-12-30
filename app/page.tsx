@@ -528,7 +528,7 @@ type VideoUploadDebugInfo = {
 type EditSongForm = Pick<Song, "title" | "artist" | "category" | "type" | "time" | "cover"> & {
     producerCredits: ProducerCreditEntry[];
 };
-type EditVideoForm = Pick<VideoUploadForm, "title" | "creator" | "category" | "cover">;
+type EditVideoForm = Pick<VideoUploadForm, "title" | "creator" | "category" | "cover" | "producerCredits">;
 type DashboardSort = "Newest" | "Oldest" | "Most Plays" | "Most Likes" | "Title";
 type AccountRole = "Listener" | "Artist" | "Producer";
 type BeatLicense = "Free" | "Lease" | "Exclusive" | "Split percentage";
@@ -5200,6 +5200,7 @@ function PageContent({
         creator: "",
         category: "Music Video",
         cover: "",
+        producerCredits: [],
     });
     const [editAlbumForm, setEditAlbumForm] = useState<EditAlbumForm>({
         title: "",
@@ -16137,6 +16138,7 @@ function PageContent({
             creator: video.creator,
             category: video.category,
             cover: video.cover,
+            producerCredits: videoProducerCreditsFromVideo(video),
         });
     }
     function cancelEditingVideo() {
@@ -16146,6 +16148,7 @@ function PageContent({
             creator: "",
             category: "Music Video",
             cover: "",
+            producerCredits: [],
         });
     }
     async function saveEditedVideo(videoId: string) {
@@ -16155,11 +16158,15 @@ function PageContent({
             showToast("Video title and creator name are required.", "error");
             return;
         }
+        const credits = editVideoForm.producerCredits;
+        const producerLabel = formatProducerCreditsLabel(credits);
+        const producerId = credits.find((entry) => entry.producerProfileId)?.producerProfileId || "";
         const updatedVideo = {
             title,
             description: creator,
             category: editVideoForm.category.trim() || "Music Video",
             thumbnail_url: getArtworkUrl(editVideoForm.cover),
+            producerCredits: credits,
         };
         setVideos((previous) => previous.map((video) => video.id === videoId
             ? {
@@ -16170,6 +16177,10 @@ function PageContent({
                 category: updatedVideo.category,
                 cover: updatedVideo.thumbnail_url,
                 thumbnail_url: updatedVideo.thumbnail_url,
+                producer: producerLabel,
+                producerName: producerLabel,
+                producerId,
+                producerCredits: credits,
             }
             : video));
         setActiveVideo((previous) => previous?.id === videoId
@@ -16181,6 +16192,10 @@ function PageContent({
                 category: updatedVideo.category,
                 cover: updatedVideo.thumbnail_url,
                 thumbnail_url: updatedVideo.thumbnail_url,
+                producer: producerLabel,
+                producerName: producerLabel,
+                producerId,
+                producerCredits: credits,
             }
             : previous);
         cancelEditingVideo();
@@ -16959,6 +16974,11 @@ function PageContent({
                 cover: nextCover,
                 category: nextCategory,
                 releaseDate: editAlbumForm.releaseDate,
+                producerCredits: editAlbumForm.producerCredits,
+                producerId: editAlbumForm.producerCredits.find((entry) => entry.producerProfileId)?.producerProfileId
+                    || album.producerId,
+                producerProfileId: editAlbumForm.producerCredits.find((entry) => entry.producerProfileId)?.producerProfileId
+                    || album.producerProfileId,
                 updatedAt: new Date().toISOString(),
             }
             : album));
@@ -17304,6 +17324,13 @@ function PageContent({
             <input name={`editVideoCreator-${video.id}`} value={editVideoForm.creator} onChange={(event) => setEditVideoForm({ ...editVideoForm, creator: event.target.value })} placeholder="Creator name"/>
             <input name={`editVideoCategory-${video.id}`} value={editVideoForm.category} onChange={(event) => setEditVideoForm({ ...editVideoForm, category: event.target.value })} placeholder="Category"/>
             <input name={`editVideoCover-${video.id}`} value={editVideoForm.cover} onChange={(event) => setEditVideoForm({ ...editVideoForm, cover: event.target.value })} placeholder="Cover image URL"/>
+            {canDeleteVideo ? (
+              <ProducerCreditsField
+                value={editVideoForm.producerCredits}
+                onChange={(producerCredits) => setEditVideoForm({ ...editVideoForm, producerCredits })}
+                profiles={producerCreditProfileOptions}
+              />
+            ) : null}
             <div className="dashboard-form-actions wide">
               <button onClick={() => saveEditedVideo(video.id)} type="button">
                 Save
