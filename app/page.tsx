@@ -3987,6 +3987,8 @@ function PageContent({
     const licenseLoadInFlightUserRef = useRef("");
     const salesLoadedUserRef = useRef("");
     const salesLoadInFlightUserRef = useRef("");
+    /** Prevent re-toasting the same copyright notification on session/token refresh. */
+    const lastCopyrightNotificationPushedIdRef = useRef("");
     const selectedVideoFileRef = useRef<File | null>(null);
     const pendingVideoPlayRef = useRef(false);
     /** Explicit user playback intent. Distinguishes direct Play/Pause taps from passive sync. */
@@ -5596,7 +5598,9 @@ function PageContent({
             if (!response.ok || !Array.isArray(payload.notifications)) return;
             const unread = payload.notifications.filter((row) => !(row as { read_at?: string }).read_at);
             const latest = unread[0];
-            if (latest?.title && latest.body) {
+            const latestId = String((latest as { id?: string }).id || "").trim();
+            if (latest?.title && latest.body && latestId && latestId !== lastCopyrightNotificationPushedIdRef.current) {
+                lastCopyrightNotificationPushedIdRef.current = latestId;
                 pushNotification(latest.title, latest.body);
             }
         }
@@ -6886,6 +6890,9 @@ function PageContent({
             }
         }
     }, [accountRolesReady, navCapabilities, view]);
+    useEffect(() => {
+        lastCopyrightNotificationPushedIdRef.current = "";
+    }, [accountUserId]);
     useEffect(() => {
         if (!isAuthenticated || !authReady || !accountRolesReady || !accountUserId) return;
         void refreshTrustPreferencesFromServer();
