@@ -134,7 +134,7 @@ function isLaunchNotificationSignupAccount(input) {
 
 const resolver = read("lib/resolved-account-role.ts");
 const page = read("app/page.tsx");
-const producers = read("app/api/producers/route.ts");
+const producersAuthorize = read("lib/producers-save-account-role-authorize.ts");
 const uploadAudio = read("app/api/upload-audio/route.ts");
 const videoUpload = read("app/api/video-upload/route.ts");
 const service = read("lib/platform-control-center-service.ts");
@@ -144,12 +144,14 @@ const layout = read("app/layout.tsx");
 const migration = read("supabase/migrations/202609191001_lock_profile_account_type.sql");
 
 record("LISTENER_SELF_PROMOTION_DENIED", resolver.includes("canSelfServiceChangeAccountType")
-    && producers.includes("canSelfServiceChangeAccountType")
+    && producersAuthorize.includes("canSelfServiceChangeAccountType")
     && page.includes("cannot be changed from Profile")
     && !/\(\[\"Listener\", \"Artist\", \"Producer\"\] as AccountRole\[\]\)/.test(page));
 record("LISTENER_UPLOAD_DENIED", uploadAudio.includes("requireCreatorUploadAccess")
     && resolver.includes("requireCreatorUploadAccess")
-    && page.includes("shouldShowUploadControl(desktopNavAccess) ? ("));
+    && read("lib/creator-studio-entry.ts").includes("creatorStudioEntryOpensUploadWorkspace")
+    && page.includes("showCreatorStudioNavEntry")
+    && page.includes('data-creator-studio-entry="header"'));
 record("LISTENER_ARTIST_STUDIO_DENIED", page.includes("shouldShowArtistDashboardControl(desktopNavAccess)")
     && resolver.includes("canArtistDashboard"));
 record("LISTENER_PRODUCER_STUDIO_DENIED", page.includes("shouldShowProducerDashboardControl(desktopNavAccess)")
@@ -205,7 +207,7 @@ record("OVERVIEW_APPROVED_FOUNDING_ACCURATE", service.includes('["approval_statu
 record("FOUNDING_ARTIST_PRESERVED", foundingInvite.includes("resolveSignupAccountTypeGrants")
     && !foundingInvite.includes("delete from founding_members"));
 record("FOUNDING_PRODUCER_PRESERVED", read("lib/founding-onboarding.ts").includes("founding_producer"));
-record("video-upload creator gate", videoUpload.includes("requireCreatorUploadAccess"));
+record("video-upload creator gate", videoUpload.includes("requireVideoUploadAccess"));
 record("overview service uses resolver counts", service.includes("listeners: roleCounts.listeners")
     && service.includes("admins: roleCounts.admins")
     && service.includes("launchNotificationSignups: roleCounts.launchNotificationSignups")

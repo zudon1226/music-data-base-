@@ -36,9 +36,10 @@ record("resolved role module present", resolvedLib.includes("requireCreatorUploa
 record("role lib forces listener until rolesReady", roleLib.includes("rolesReady === false"));
 record("page tracks accountRolesReady", page.includes("accountRolesReady"));
 record(
-    "header Upload gated",
-    /shouldShowUploadControl\(desktopNavAccess\)\s*\?\s*\(\s*<button[\s\S]*?upload-btn/.test(page)
-    || /\{shouldShowUploadControl\(desktopNavAccess\) \? \(\s*<button[\s\S]*className="upload-btn"/.test(page),
+    "header Creator Studio gated",
+    page.includes("showCreatorStudioNavEntry ? (")
+    && page.includes('data-creator-studio-entry="header"')
+    && page.includes("creator-studio-header-btn"),
 );
 record(
     "header Artist gated",
@@ -73,7 +74,7 @@ record(
     !profileApi.includes('from("artist_profiles")') && !profileApi.includes('from("producer_profiles")'),
 );
 record("upload-audio creator gate", audioUpload.includes("requireCreatorUploadAccess"));
-record("video-upload creator gate", videoUpload.includes("requireCreatorUploadAccess"));
+record("video-upload creator gate", videoUpload.includes("requireVideoUploadAccess"));
 record("album-create creator gate", albumCreate.includes("requireCreatorUploadAccess"));
 record("sidebar uses role-visible items only", sidebar.includes("listVisibleDesktopNavItems"));
 record(
