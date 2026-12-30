@@ -47,9 +47,11 @@ record("founding dashboardView forced null", founding.includes("dashboardView: n
 record("login ignores founding dashboard", page.includes("resolvePostAuthDestination")
     && page.includes("foundingDashboardIgnored")
     && !/access\?\.dashboardView && access\.canAccessApp/.test(page));
-record("gate redeem lands on Home", page.includes("setView(\"Home\")")
-    && page.includes("Founding approval must not force"));
-record("ensureProfile ignores metadata role", syncMeta.includes("Never promote from auth metadata"));
+record("post-auth destination defaults to Home", read("lib/account-access.ts").includes("resolvePostAuthDestination")
+    && read("lib/account-access.ts").includes("return \"Home\"")
+    && /never use founding dashboard/i.test(read("lib/account-access.ts")));
+record("ensureProfile ignores metadata role", syncMeta.includes("profiles.account_type is authoritative")
+    && syncMeta.includes("Never promote from client patches"));
 record("profile API logs access trace", profileApi.includes("logAccountAccessTrace")
     && profileApi.includes("accessTrace"));
 record("founding me API nulls dashboardView", foundingMe.includes("dashboardView: null"));
