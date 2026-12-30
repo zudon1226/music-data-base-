@@ -11,6 +11,7 @@ import {
     type TracklistSegment,
 } from "@/lib/mixtape-studio-api";
 import type { MixtapeKind } from "@/lib/mixtape-types";
+import { prepareMixtapeUpload, uploadFileToSignedUrl } from "@/lib/mixtape-upload-client";
 import { createDesktopSupabaseAuthClient } from "@/lib/supabase-auth-client";
 
 type MixtapeStudioProps = {
@@ -48,6 +49,8 @@ export function MixtapeStudio({ mixtapeKind, title, subtitle }: MixtapeStudioPro
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
     const [copyrightReviewStatus, setCopyrightReviewStatus] = useState("");
+    const [uploadProgress, setUploadProgress] = useState(0);
+    const [uploadAbort, setUploadAbort] = useState<AbortController | null>(null);
 
     const fetcher = useCallback<MixtapeStudioFetcher>((input, init) => fetch(input, init), []);
 
@@ -224,6 +227,82 @@ export function MixtapeStudio({ mixtapeKind, title, subtitle }: MixtapeStudioPro
         setSegments((current) => [...current, { ...EMPTY_SEGMENT, position: current.length + 1 }]);
     }
 
+    async function handleMediaUpload(
+        file: File,
+        kind: "prepare-track" | "prepare-continuous" | "prepare-cover",
+        position = 1,
+    ) {
+        if (!mixtapeId || !userId || !accessToken) return;
+        const controller = new AbortController();
+        setUploadAbort(controller);
+        setBusy(true);
+        setUploadProgress(0);
+        setError("");
+        try {
+            const prepared = await prepareMixtapeUpload(fetcher, {
+                mixtapeId,
+                userId,
+                accessToken,
+                action: kind,
+                fileName: file.name,
+                contentType: file.type || "application/octet-stream",
+                fileSize: file.size,
+            }, controller.signal);
+            const supabase = createDesktopSupabaseAuthClient();
+            await supabase.storage.from(prepared.bucket).uploadToSignedUrl(
+                prepared.storagePath,
+                prepared.token,
+                file,
+                { contentType: prepared.contentType, upsert: false },
+            );
+            setUploadProgress(1);
+            const saveAction = kind === "prepare-cover"
+                ? "save-cover"
+                : kind === "prepare-continuous"
+                    ? "save-continuous"
+                    : "save-track";
+            const saveBody: Record<string, unknown> = {
+                userId,
+                accessToken,
+                action: saveAction,
+                storagePath: prepared.storagePath,
+                fileName: file.name,
+                contentType: prepared.contentType,
+                fileSize: file.size,
+            };
+            if (saveAction === "save-track") {
+                saveBody.title = file.name.replace(/\.[^.]+$/, "");
+                saveBody.position = position;
+                saveBody.status = "draft";
+            }
+            if (saveAction === "save-cover") {
+                saveBody.coverImageUrl = prepared.publicUrl || "";
+            }
+            const saveResponse = await fetcher(`/api/mixtapes/${mixtapeId}/uploads`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(saveBody),
+                signal: controller.signal,
+            });
+            const savePayload = await saveResponse.json().catch(() => ({})) as { error?: string };
+            if (!saveResponse.ok) throw new Error(savePayload.error || "Could not save uploaded media.");
+            setStatusMessage(kind === "prepare-cover" ? "Cover uploaded." : "Audio uploaded to private storage.");
+        }
+        catch (cause) {
+            if (cause instanceof DOMException && cause.name === "AbortError") {
+                setStatusMessage("Upload cancelled.");
+            }
+            else {
+                setError(cause instanceof Error ? cause.message : "Upload failed.");
+            }
+        }
+        finally {
+            setBusy(false);
+            setUploadAbort(null);
+            setUploadProgress(0);
+        }
+    }
+
     if (!authReady) {
         return <p className="mixtape-studio-loading">Loading session…</p>;
     }
@@ -296,6 +375,61 @@ export function MixtapeStudio({ mixtapeKind, title, subtitle }: MixtapeStudioPro
                     )}
                 </div>
             </form>
+
+            <div className="mixtape-studio-card" data-mixtape-media-upload="true">
+                <h2>Media uploads</h2>
+                <p>Private storage with signed URLs. Uncleared DJ mixes are not publicly listable.</p>
+                <label>
+                    Cover artwork
+                    <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={!mixtapeId || busy}
+                        onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            if (file) void handleMediaUpload(file, "prepare-cover");
+                        }}
+                    />
+                </label>
+                {isDjKind ? (
+                    <label>
+                        Continuous mix (single file)
+                        <input
+                            type="file"
+                            accept="audio/mpeg,audio/mp4,audio/aac"
+                            disabled={!mixtapeId || busy}
+                            onChange={(event) => {
+                                const file = event.target.files?.[0];
+                                if (file) void handleMediaUpload(file, "prepare-continuous");
+                            }}
+                        />
+                    </label>
+                ) : (
+                    <label>
+                        Mixtape track audio
+                        <input
+                            type="file"
+                            accept="audio/mpeg,audio/mp4,audio/aac"
+                            multiple
+                            disabled={!mixtapeId || busy}
+                            onChange={(event) => {
+                                const files = [...(event.target.files || [])];
+                                files.forEach((file, index) => {
+                                    void handleMediaUpload(file, "prepare-track", index + 1);
+                                });
+                            }}
+                        />
+                    </label>
+                )}
+                {uploadProgress > 0 ? (
+                    <progress max={1} value={uploadProgress} data-mixtape-upload-progress="true" />
+                ) : null}
+                {uploadAbort ? (
+                    <button type="button" onClick={() => uploadAbort.abort()} data-mixtape-upload-cancel="true">
+                        Cancel upload
+                    </button>
+                ) : null}
+            </div>
 
             <div className="mixtape-studio-card">
                 <h2>Tracklist segments</h2>

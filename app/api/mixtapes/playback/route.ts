@@ -3,8 +3,10 @@ import { isCatalogItemPubliclyPlayable } from "@/lib/moderation-status.mjs";
 import { requireMixtapeOwner } from "@/lib/mixtape-access";
 import { mapMixtapeRows, MIXTAPE_COLUMNS, MIXTAPE_TRACK_COLUMNS } from "@/lib/mixtape-data";
 import { requireMixtapeRequestUser } from "@/lib/mixtape-route-auth";
+import { mixtapeKindFromRow } from "@/lib/mixtape-publish-server";
 import {
     MIXTAPE_BUCKET,
+    validateMixtapeOwnedContinuousStoragePath,
     validateMixtapeOwnedTrackStoragePath,
 } from "@/lib/mixtape-validation";
 import { getSupabaseServerClient, isUuid } from "@/lib/server-supabase";
@@ -52,6 +54,45 @@ export async function POST(request: Request) {
 
         const auth = await requireMixtapeRequestUser(request, body, "/api/mixtapes/playback");
         if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status);
+
+        if (action === "continuous-signed-url") {
+            const mixtapeId = String(body.mixtapeId || body.mixtape_id || "").trim();
+            if (!isUuid(mixtapeId)) return jsonResponse({ error: "Invalid mixtape id." }, 400);
+            const supabase = getSupabaseServerClient();
+            const mixtapeResult = await supabase.from("mixtapes").select(MIXTAPE_COLUMNS).eq("id", mixtapeId).maybeSingle();
+            if (mixtapeResult.error || !mixtapeResult.data) return jsonResponse({ error: "Mixtape not found." }, 404);
+            const mixtapeRow = mixtapeResult.data as unknown as Record<string, unknown>;
+            const kind = mixtapeKindFromRow(mixtapeRow);
+            if (kind !== "dj_continuous") return jsonResponse({ error: "Continuous playback applies to DJ mixes only." }, 400);
+            const publicPlayback = mixtapeRow.status === "published"
+                && isCatalogItemPubliclyPlayable(mixtapeRow)
+                && mixtapeRow.copyright_review_status === "cleared";
+            if (!publicPlayback) {
+                const owner = await requireMixtapeOwner(auth.userId, mixtapeRow.user_id);
+                if (!owner.ok) return jsonResponse({ error: "Mixtape not found." }, 404);
+            }
+            const storagePath = String(mixtapeRow.continuous_storage_path || "").trim();
+            if (!storagePath) return jsonResponse({ error: "Continuous mix media is not ready." }, 409);
+            const storageOwner = validateMixtapeOwnedContinuousStoragePath(
+                storagePath,
+                String(mixtapeRow.user_id || ""),
+                mixtapeId,
+            );
+            if (!storageOwner.ok) return jsonResponse({ error: storageOwner.error }, 409);
+            const signed = await supabase.storage
+                .from(MIXTAPE_BUCKET)
+                .createSignedUrl(storageOwner.storagePath, MIXTAPE_PLAYBACK_URL_TTL_SECONDS);
+            if (signed.error || !signed.data?.signedUrl) {
+                return jsonResponse({ error: "Mixtape playback URL could not be created." }, 500);
+            }
+            return jsonResponse({
+                ok: true,
+                signedUrl: signed.data.signedUrl,
+                expiresIn: MIXTAPE_PLAYBACK_URL_TTL_SECONDS,
+                mixtapeId,
+                mode: "continuous",
+            });
+        }
 
         if (action !== "signed-url") {
             return jsonResponse({ error: "Unsupported mixtape playback action." }, 400);
