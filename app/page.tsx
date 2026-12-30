@@ -92,11 +92,15 @@ import { MdbPublicEntryHub } from "../components/public-beta/mdb-public-entry";
 import { CreatorSignupIntro, CreatorSignupSteps } from "../components/public-beta/creator-signup-intro";
 import {
     CREATOR_SIGNUP_ACCOUNT_TYPES,
+    CREATOR_SIGNUP_BUSY_LABEL,
+    CREATOR_SIGNUP_SUBMIT_LABEL,
     CREATOR_SIGNUP_TYPE_DETAILS,
     CREATOR_SIGNUP_TYPE_LEGEND,
+    creatorSignupFieldSelector,
     LISTENER_SIGNUP_SUBTITLE,
     resolveAudienceSignupAccountType,
     type SignupAudience,
+    validateCreatorSignupForm,
 } from "../lib/public-signup-audience";
 import {
     clearPublicLandingDestination,
@@ -17409,9 +17413,8 @@ function PageContent({
         if (authSubmitInFlightRef.current) {
             return;
         }
-        authSubmitInFlightRef.current = true;
         setAuthMessage("");
-        setAuthBusy(true);
+        const form = event.currentTarget;
         const resolvedCredentials = resolveAuthLoginCredentials(event.currentTarget, {
             email: authEmail,
             password: authPassword,
@@ -17424,10 +17427,28 @@ function PageContent({
         if (password && password !== authPassword) {
             setAuthPassword(password);
         }
+        if (authMode === "signup" && authSignupAudience === "creator") {
+            const invalid = validateCreatorSignupForm({
+                accountType: authAccountType,
+                name: authName,
+                email,
+                password,
+                acceptTerms: authAcceptTerms,
+                acceptPrivacy: authAcceptPrivacy,
+                acceptCreatorUpload: authAcceptCreatorUpload,
+            });
+            if (invalid) {
+                setAuthMessage(invalid.message);
+                form.querySelector<HTMLElement>(creatorSignupFieldSelector(invalid.field))?.focus();
+                return;
+            }
+        }
         if (!email || !password) {
             setAuthMessage("Enter your email and password.");
             return;
         }
+        authSubmitInFlightRef.current = true;
+        setAuthBusy(true);
         try {
             if (authMode === "login" && isPreviewStagingBrowserAuth()) {
                 const surface = describeBrowserSupabaseAuthSurface();
@@ -19555,6 +19576,7 @@ function PageContent({
             key={authMode === "login" ? "mdb-auth-login-form" : "mdb-auth-signup-form"}
             onSubmit={(event) => void handleAuthSubmit(event)}
             aria-busy={authBusy}
+            noValidate={creatorSignupView}
           >
             {authMode === "signup" && authSignupAudience === "creator" && (
               <fieldset className="auth-account-type" data-signup-account-type="true" aria-describedby="signup-account-type-help">
@@ -19670,12 +19692,17 @@ function PageContent({
               />
             )}
 
-            {authMessage && <p className="auth-message">{authMessage}</p>}
+            {authMessage && !creatorSignupView && <p className="auth-message">{authMessage}</p>}
 
-            <button type="submit" disabled={authBusy}>
+            {creatorSignupView ? (<button type="submit" className="mdb-creator-submit" data-creator-signup-submit="true" disabled={authBusy}>
+                <UserPlus size={18} aria-hidden="true"/>
+                {authBusy ? CREATOR_SIGNUP_BUSY_LABEL : CREATOR_SIGNUP_SUBMIT_LABEL}
+              </button>) : (<button type="submit" disabled={authBusy}>
               {authMode === "signup" ? <UserPlus size={17}/> : <LogIn size={17}/>}
-              {authBusy ? t("common.working") : authMode === "signup" ? (authSignupAudience === "creator" ? "Create creator account" : t("auth.signUp")) : t("auth.login")}
-            </button>
+              {authBusy ? t("common.working") : authMode === "signup" ? t("auth.signUp") : t("auth.login")}
+            </button>)}
+
+            {authMessage && creatorSignupView && <p className="auth-message" role="alert" data-creator-signup-message="true">{authMessage}</p>}
           </form>)}
 
           {creatorSignupView && (<>

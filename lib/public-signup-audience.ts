@@ -32,6 +32,9 @@ export const CREATOR_SIGNUP_SUBTITLE =
     "Free during the beta. No invite code required; paid sales and payouts stay off until launch.";
 export const CREATOR_SIGNUP_TYPE_LEGEND = "Choose your creator type";
 export const CREATOR_SIGNUP_STEPS_TITLE = "How creator onboarding works";
+export const CREATOR_SIGNUP_SUBMIT_LABEL = "Create creator account";
+export const CREATOR_SIGNUP_BUSY_LABEL = "Creating account...";
+export const SIGNUP_PASSWORD_MIN_LENGTH = 6;
 export const LISTENER_SIGNUP_SUBTITLE =
     "Create a free Listener account to stream music, videos, podcasts and ringtones. No invite code required — confirm your email to activate it.";
 
@@ -49,6 +52,50 @@ export function resolveAudienceSignupAccountType(audience: SignupAudience, selec
     if (audience === "listener") return "listener";
     const normalized = normalizeSignupAccountType(selected);
     return isCreatorSignupAccountType(normalized) ? normalized : null;
+}
+
+export type CreatorSignupField = "accountType" | "name" | "email" | "password" | "legal";
+
+export type CreatorSignupFormInput = {
+    accountType: unknown;
+    name: string;
+    email: string;
+    password: string;
+    acceptTerms: boolean;
+    acceptPrivacy: boolean;
+    acceptCreatorUpload: boolean;
+};
+
+const SIGNUP_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** First problem with the creator signup form, in on-screen order, or null when it can be submitted. */
+export function validateCreatorSignupForm(input: CreatorSignupFormInput): { field: CreatorSignupField; message: string } | null {
+    if (!resolveAudienceSignupAccountType("creator", input.accountType)) {
+        return { field: "accountType", message: "Choose Artist, Producer, Artist & Producer, or Podcaster." };
+    }
+    if (!input.name.trim()) {
+        return { field: "name", message: "Enter your name or artist name." };
+    }
+    const email = input.email.trim();
+    if (!email) {
+        return { field: "email", message: "Enter your email address." };
+    }
+    if (!SIGNUP_EMAIL_PATTERN.test(email)) {
+        return { field: "email", message: "Enter a valid email address." };
+    }
+    if (input.password.length < SIGNUP_PASSWORD_MIN_LENGTH) {
+        return { field: "password", message: `Use a password with at least ${SIGNUP_PASSWORD_MIN_LENGTH} characters.` };
+    }
+    if (!input.acceptTerms || !input.acceptPrivacy || !input.acceptCreatorUpload) {
+        return { field: "legal", message: "Accept the Terms of Service, Privacy Policy and Creator / Upload Agreement." };
+    }
+    return null;
+}
+
+/** Element to focus for a creator signup validation error. */
+export function creatorSignupFieldSelector(field: CreatorSignupField): string {
+    if (field === "legal") return '.auth-legal-acceptance input[type="checkbox"]:not(:checked)';
+    return `[name="${field}"]`;
 }
 
 export function signupAudienceForAccountType(accountType: unknown): SignupAudience {
