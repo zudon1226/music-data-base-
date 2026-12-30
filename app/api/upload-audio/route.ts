@@ -20,6 +20,7 @@ import {
     applyLegacyProducerFieldsFromCredits,
     enrichProducerCreditsFromRegistry,
     isProducerCreditsInsertError,
+    producerCreditsColumnFallbackBlocked,
     readProducerCreditsBody,
     stripProducerCreditsColumn,
 } from "@/lib/producer-credits-server";
@@ -264,6 +265,10 @@ async function insertSongMetadata(
     }
 
     if (tableError && isProducerCreditsInsertError(tableError)) {
+        const blocked = producerCreditsColumnFallbackBlocked(songRow);
+        if (blocked.blocked) {
+            return { savedSong: null, tableError: new Error(blocked.error), lastSongInsertPayload };
+        }
         const fallbackSongRow: Record<string, unknown> = { ...songRow };
         stripProducerCreditsColumn(fallbackSongRow);
         const fallbackResult = await insertSongRow(
@@ -380,6 +385,10 @@ async function handleSaveSongMetadata(request: Request, body: Record<string, unk
     );
 
     if (tableError) {
+        const blockedMessage = getErrorMessage(tableError);
+        if (blockedMessage.includes("producer_credits database column")) {
+            return jsonResponse({ error: blockedMessage }, 503);
+        }
         console.error("SONG INSERT FAILED", tableError);
         console.error("[api/upload-audio] INSERT FAILED public.songs:", tableError);
         void recordServerPlatformError({

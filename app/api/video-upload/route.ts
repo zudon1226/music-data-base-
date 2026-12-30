@@ -27,6 +27,7 @@ import { creditsFromLegacyFields } from "@/lib/producer-credits";
 import {
     applyLegacyProducerFieldsFromCredits,
     enrichProducerCreditsFromRegistry,
+    producerCreditsColumnFallbackBlocked,
     readProducerCreditsBody,
 } from "@/lib/producer-credits-server";
 import { buildPersistedVideoUrlForUpload } from "@/lib/supabase-storage-upload";
@@ -874,6 +875,12 @@ async function insertVideoRowWithFallback(supabase: ReturnType<typeof getSupabas
             continue;
         }
         nextRow = { ...nextRow };
+        if (missingColumns.includes("producer_credits")) {
+            const blocked = producerCreditsColumnFallbackBlocked(nextRow);
+            if (blocked.blocked) {
+                return { data: null, error: { message: blocked.error } };
+            }
+        }
         for (const column of missingColumns) {
             delete nextRow[column];
         }
@@ -1165,9 +1172,13 @@ async function saveVideoMetadata(request: Request, body: Record<string, unknown>
             }, uniqueReplay.lookupError.status);
         }
         if (!isPostgresUniqueViolation(insertError)) {
+            const insertErrorMessage = getErrorMessage(videoInsert.error || "Supabase inserted no video row.");
+            if (insertErrorMessage.includes("producer_credits database column")) {
+                return jsonResponse({ error: insertErrorMessage }, 503);
+            }
             const cleanupError = cleanupOnFailure ? await cleanupUploadedVideoObject(supabase, validatedStoragePath) : null;
             return jsonResponse({
-                error: getErrorMessage(videoInsert.error || "Supabase inserted no video row."),
+                error: insertErrorMessage,
                 details: {
                     ...((getErrorDetails(videoInsert.error) || {}) as Record<string, unknown>),
                     insertPayload: videoRow,

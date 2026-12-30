@@ -56,6 +56,8 @@ record("migration draft present", fs.existsSync(path.join(root, "supabase/migrat
 record("upload agreement gold CTA styles", page.includes("upload-agreement-gate .creator-upload-legal-actions button"));
 record("creator studio entry wired", page.includes('data-creator-studio-entry="header"') && read("lib/creator-studio-entry.ts").includes("shouldShowCreatorStudioEntry"));
 record("desktop video runner passes credits", read("lib/desktop-video-upload-runner.ts").includes("producerCredits"));
+record("multi-credit column fallback blocked", read("lib/producer-credits.ts").includes("producerCreditsColumnFallbackBlocked")
+    && read("app/api/upload-audio/route.ts").includes("producerCreditsColumnFallbackBlocked"));
 
 for (const script of ["lib/producer-credits.test.mjs", "lib/producer-credits-security.test.mjs", "lib/producer-credits-migration.test.mjs"]) {
     const result = spawnSync("node", [script], { cwd: root, encoding: "utf8" });

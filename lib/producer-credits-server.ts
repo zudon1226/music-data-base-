@@ -3,9 +3,18 @@ import {
     isProducerCreditsColumnError,
     legacyFieldsFromProducerCredits,
     normalizeProducerCreditsInput,
+    producerCreditsColumnFallbackBlocked,
+    producerCreditsRequireJsonbColumn,
+    PRODUCER_CREDITS_JSONB_REQUIRED_MESSAGE,
     serializeProducerCreditsForStorage,
     type ProducerCreditEntry,
 } from "@/lib/producer-credits";
+
+export {
+    producerCreditsColumnFallbackBlocked,
+    producerCreditsRequireJsonbColumn,
+    PRODUCER_CREDITS_JSONB_REQUIRED_MESSAGE,
+};
 
 function getErrorMessage(error: unknown) {
     if (error instanceof Error) {

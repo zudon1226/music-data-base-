@@ -6,6 +6,7 @@ import {
     applyLegacyProducerFieldsFromCredits,
     enrichProducerCreditsFromRegistry,
     isProducerCreditsInsertError,
+    producerCreditsColumnFallbackBlocked,
     readProducerCreditsBody,
     stripProducerCreditsColumn,
 } from "@/lib/producer-credits-server";
@@ -361,6 +362,10 @@ export async function POST(request: Request) {
                 error = fallback.error;
             }
             if (error && isProducerCreditsInsertError(error)) {
+                const blocked = producerCreditsColumnFallbackBlocked(row);
+                if (blocked.blocked) {
+                    return jsonResponse({ error: blocked.error }, 503);
+                }
                 const fallbackRow: Record<string, unknown> = { ...row };
                 stripProducerCreditsColumn(fallbackRow);
                 const fallback = await saveBeat(fallbackRow, "id,song_id,producer_id,producer_user_id,producer_name,title,category,cover_url,audio_url,storage_path,license,lease_price,exclusive_price,split_percentage,plays,likes,downloads,leases,payouts,created_at");

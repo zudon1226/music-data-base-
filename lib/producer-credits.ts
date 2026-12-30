@@ -159,3 +159,23 @@ export function serializeProducerCreditsForStorage(credits: ProducerCreditEntry[
         displayName: cleanDisplayName(entry.displayName) || "Producer",
     }));
 }
+
+export const PRODUCER_CREDITS_JSONB_REQUIRED_MESSAGE =
+    "Saving multiple producer credits requires the producer_credits database column. Apply the pending migration on this environment, or save a single producer credit only.";
+
+/** Without jsonb, only the first credit is mirrored to legacy producer columns. */
+export function producerCreditsRequireJsonbColumn(credits: ProducerCreditEntry[]): boolean {
+    return credits.length > 1;
+}
+
+export function producerCreditsColumnFallbackBlocked(
+    row: Record<string, unknown>,
+): { blocked: true; error: string } | { blocked: false } {
+    const credits = Array.isArray(row.producer_credits)
+        ? (row.producer_credits as ProducerCreditEntry[])
+        : [];
+    if (producerCreditsRequireJsonbColumn(credits)) {
+        return { blocked: true, error: PRODUCER_CREDITS_JSONB_REQUIRED_MESSAGE };
+    }
+    return { blocked: false };
+}

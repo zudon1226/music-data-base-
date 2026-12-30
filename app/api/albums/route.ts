@@ -8,6 +8,7 @@ import {
     applyLegacyProducerFieldsFromCredits,
     enrichProducerCreditsFromRegistry,
     isProducerCreditsInsertError,
+    producerCreditsColumnFallbackBlocked,
     readProducerCreditsBody,
     stripProducerCreditsColumn,
 } from "@/lib/producer-credits-server";
@@ -639,6 +640,10 @@ export async function PATCH(request: Request) {
         }
         let updateAlbum = await supabase.from("albums").update(albumUpdate).eq("id", id).select(ALBUM_SELECT).single();
         if (updateAlbum.error && isProducerCreditsInsertError(updateAlbum.error)) {
+            const blocked = producerCreditsColumnFallbackBlocked(albumUpdate);
+            if (blocked.blocked) {
+                return jsonResponse({ error: blocked.error }, 503);
+            }
             const fallbackUpdate = { ...albumUpdate };
             stripProducerCreditsColumn(fallbackUpdate);
             updateAlbum = await supabase.from("albums").update(fallbackUpdate).eq("id", id).select(ALBUM_SELECT).single();
