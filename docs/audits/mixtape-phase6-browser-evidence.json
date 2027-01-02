@@ -1,0 +1,32 @@
+{
+  "mode": "playwright-emulation-only",
+  "physicalDeviceTesting": "not performed in this harness",
+  "passed": 3,
+  "failed": 0,
+  "records": [
+    {
+      "name": "desktop home screenshot (emulated)",
+      "ok": true,
+      "detail": {
+        "path": "/home/music_data_base/mdb/music-data-base-clone/music-data-base--wt-10s82/docs/audits/mixtape-phase6-browser/desktop-home-emulated.png"
+      }
+    },
+    {
+      "name": "iOS viewport screenshot (Playwright emulation, not physical device)",
+      "ok": true,
+      "detail": {
+        "path": "/home/music_data_base/mdb/music-data-base-clone/music-data-base--wt-10s82/docs/audits/mixtape-phase6-browser/ios-safari-viewport-emulated.png"
+      }
+    },
+    {
+      "name": "Android viewport screenshot (Playwright emulation, not physical device)",
+      "ok": true,
+      "detail": {
+        "path": "/home/music_data_base/mdb/music-data-base-clone/music-data-base--wt-10s82/docs/audits/mixtape-phase6-browser/android-chrome-viewport-emulated.png"
+      }
+    }
+  ],
+  "timestamp": "2027-01-02T07:22:08.815Z",
+  "siteUrl": "http://127.0.0.1:3106",
+  "server": "existing"
+}

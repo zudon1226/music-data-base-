@@ -39,6 +39,11 @@ export const MIXTAPE_COLUMNS = [
     "sound_system_name",
     "event_name",
     "recorded_at",
+    "continuous_storage_path",
+    "continuous_file_name",
+    "continuous_mime_type",
+    "continuous_file_size",
+    "continuous_duration_seconds",
 ].join(",");
 
 export const MIXTAPE_TRACK_COLUMNS = [

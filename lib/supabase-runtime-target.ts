@@ -9,6 +9,60 @@ export const ISOLATED_SUPABASE_SERVER_FLAG = "MDB_ISOLATED_SUPABASE_E2E";
 export const ISOLATED_SUPABASE_PUBLIC_FLAG = "NEXT_PUBLIC_MDB_ISOLATED_SUPABASE";
 export const ISOLATED_SUPABASE_URL = "http://127.0.0.1:54321";
 
+/** Disposable mixtape Phase 6 Supabase (distinct ports from the ALL-IN-ONE local stack). */
+export const MIXTAPE_PHASE6_FLAG = "MIXTAPE_PHASE6";
+export const MIXTAPE_PHASE6_PROJECT_ID_ENV = "MIXTAPE_PHASE6_PROJECT_ID";
+export const MIXTAPE_PHASE6_DEFAULT_API_PORT = 55421;
+
+export function readMixtapePhase6ApiPort(): number {
+    const raw = stripEnvQuotes(process.env.MIXTAPE_PHASE6_API_PORT || "");
+    const parsed = raw ? Number.parseInt(raw, 10) : MIXTAPE_PHASE6_DEFAULT_API_PORT;
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 65535) {
+        return MIXTAPE_PHASE6_DEFAULT_API_PORT;
+    }
+    return parsed;
+}
+
+export function resolveMixtapePhase6SupabaseUrl(): string {
+    return `http://127.0.0.1:${readMixtapePhase6ApiPort()}`;
+}
+
+export function readMixtapePhase6ProjectId(): string {
+    return stripEnvQuotes(process.env[MIXTAPE_PHASE6_PROJECT_ID_ENV] || "") || "mdb-mixtape-phase6";
+}
+
+export function isMixtapePhase6IsolatedEnabled(): boolean {
+    if (!parseTruthyFlag(process.env[MIXTAPE_PHASE6_FLAG])) {
+        return false;
+    }
+    if (isProductionRuntime() || isVercelRuntime()) {
+        throw new Error(`${MIXTAPE_PHASE6_FLAG} cannot be enabled on production or Vercel.`);
+    }
+    if (process.env.NODE_ENV !== "development") {
+        throw new Error(`${MIXTAPE_PHASE6_FLAG} requires NODE_ENV=development.`);
+    }
+    return true;
+}
+
+export function assertMixtapePhase6SupabaseUrl(url: string, label: string) {
+    let parsed: URL;
+    try {
+        parsed = new URL(stripEnvQuotes(url));
+    }
+    catch {
+        throw new Error(`${label} must be a valid URL.`);
+    }
+    const expectedPort = String(readMixtapePhase6ApiPort());
+    if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1" || parsed.port !== expectedPort) {
+        throw new Error(
+            `${label} must be ${resolveMixtapePhase6SupabaseUrl()} in mixtape Phase 6 mode (got ${url}).`,
+        );
+    }
+    if (parsed.pathname !== "/" && parsed.pathname !== "") {
+        throw new Error(`${label} must not include a path.`);
+    }
+}
+
 function stripEnvQuotes(value: string) {
     return value.trim().replace(/^["']|["']$/g, "");
 }
@@ -192,6 +246,9 @@ export function assertIsolatedSupabaseKeyNotProduction(key: string, label: strin
     if (clean.startsWith("sb_secret_") || clean.startsWith("sb_publishable_")) {
         return;
     }
+    if (isMixtapePhase6IsolatedEnabled()) {
+        return;
+    }
     const ref = extractJwtProjectRef(clean);
     if (ref && ref === SUPABASE_PROJECT_REF) {
         throw new Error(
@@ -220,6 +277,10 @@ export function isIsolatedSupabaseLoopbackDevelopmentEnabled() {
 }
 
 export function resolveSupabaseApiUrl(): string {
+    if (isMixtapePhase6IsolatedEnabled()) {
+        assertMixtapePhase6SupabaseUrl(readConfiguredIsolatedPublicUrl(), "NEXT_PUBLIC_SUPABASE_URL");
+        return resolveMixtapePhase6SupabaseUrl();
+    }
     if (isIsolatedSupabaseServerE2EEnabled()) {
         assertIsolatedSupabaseConfigParity();
         return ISOLATED_SUPABASE_URL;
