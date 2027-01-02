@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireMixtapeOwner } from "@/lib/mixtape-access";
 import { mapMixtapeRows, MIXTAPE_COLUMNS, MIXTAPE_TRACK_COLUMNS } from "@/lib/mixtape-data";
-import { requireMixtapeRequestUser } from "@/lib/mixtape-route-auth";
+import { mapMixtapeRow } from "@/lib/mixtape-types";
+import { requireMixtapeRequestCreator, requireMixtapeRequestUser } from "@/lib/mixtape-route-auth";
+import { assertMixtapePublishAllowed } from "@/lib/mixtape-publish-server";
 import { getErrorMessage, getSupabaseServerClient, isUuid } from "@/lib/server-supabase";
 
 export const runtime = "nodejs";
@@ -69,6 +71,71 @@ export async function GET(
     }
     catch (error) {
         console.error("[api/mixtapes/:id] GET failed:", error);
+        return jsonResponse({ error: getErrorMessage(error) }, 500);
+    }
+}
+
+export async function PATCH(
+    request: Request,
+    context: { params: Promise<{ id: string }> },
+) {
+    try {
+        const { id } = await context.params;
+        if (!isUuid(id)) return jsonResponse({ error: "Invalid mixtape id." }, 400);
+        const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+        const auth = await requireMixtapeRequestCreator(request, body, `/api/mixtapes/${id}`, {
+            requireUploadUnlocked: true,
+        });
+        if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status);
+
+        const mixtapeResult = await loadMixtape(id);
+        if (mixtapeResult.error) return jsonResponse({ error: getErrorMessage(mixtapeResult.error) }, 500);
+        if (!mixtapeResult.data) return jsonResponse({ error: "Mixtape not found." }, 404);
+        const existing = mixtapeResult.data as unknown as Record<string, unknown>;
+        const owner = await requireMixtapeOwner(auth.userId, existing.user_id);
+        if (!owner.ok) return jsonResponse({ error: owner.error }, owner.status);
+
+        const updates: Record<string, unknown> = {};
+        if (body.title != null) updates.title = String(body.title).trim().slice(0, 160);
+        if (body.description != null) updates.description = String(body.description).slice(0, 8000);
+        if (body.genre != null) updates.genre = String(body.genre).slice(0, 100);
+        if (body.explicitContent != null) updates.explicit_content = Boolean(body.explicitContent);
+        if (body.djDisplayName != null) updates.dj_display_name = String(body.djDisplayName).slice(0, 200);
+        if (body.selectorDisplayName != null) updates.selector_display_name = String(body.selectorDisplayName).slice(0, 200);
+        if (body.soundSystemName != null) updates.sound_system_name = String(body.soundSystemName).slice(0, 200);
+        if (body.eventName != null) updates.event_name = String(body.eventName).slice(0, 200);
+        if (body.recordedAt != null) updates.recorded_at = body.recordedAt;
+
+        const nextStatus = body.status != null ? String(body.status) : String(existing.status || "draft");
+        if (nextStatus === "published") {
+            const publishCheck = assertMixtapePublishAllowed({
+                ...existing,
+                ...updates,
+                status: "published",
+            });
+            if (!publishCheck.ok) {
+                return jsonResponse({ error: publishCheck.error, code: publishCheck.code }, publishCheck.status);
+            }
+            updates.status = "published";
+            updates.published_at = new Date().toISOString();
+        }
+        else if (body.status != null) {
+            updates.status = nextStatus;
+        }
+
+        if (Object.keys(updates).length === 0) {
+            return jsonResponse({ error: "No supported mixtape updates were provided." }, 400);
+        }
+
+        const supabase = getSupabaseServerClient();
+        const result = await supabase.from("mixtapes").update(updates).eq("id", id).select(MIXTAPE_COLUMNS).single();
+        if (result.error || !result.data) {
+            return jsonResponse({ error: getErrorMessage(result.error) || "Could not update mixtape." }, 500);
+        }
+        return jsonResponse({ mixtape: mapMixtapeRow(result.data as unknown as Record<string, unknown>) });
+    }
+    catch (error) {
+        console.error("[api/mixtapes/:id] PATCH failed:", error);
         return jsonResponse({ error: getErrorMessage(error) }, 500);
     }
 }

@@ -20,6 +20,8 @@ type CreatorStudioUploadChromeProps = {
     onSelectMode: (mode: CreatorStudioUploadMode) => void;
     /** Opens the existing PodcastStudioWorkspace (does not replace Artist/Producer upload modes). */
     onOpenPodcastStudio?: () => void;
+    canMixtapeStudio?: boolean;
+    canDjStudio?: boolean;
     /** Mobile-only exit control rendered above the Creator Upload card. */
     onBack?: () => void;
 };
@@ -34,6 +36,8 @@ export function CreatorStudioUploadChrome({
     onStudioChange,
     onSelectMode,
     onOpenPodcastStudio,
+    canMixtapeStudio = false,
+    canDjStudio = false,
     onBack,
 }: CreatorStudioUploadChromeProps) {
     const { t } = useTranslation();
@@ -49,6 +53,24 @@ export function CreatorStudioUploadChrome({
             <style>{`
                 .studio-mobile-back-btn {
                     display: none;
+                }
+                .mixtape-upload-entry {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 8px;
+                    margin: 8px 0 12px;
+                }
+                .mixtape-upload-entry a {
+                    min-height: 44px;
+                    padding: 0 12px;
+                    display: inline-flex;
+                    align-items: center;
+                    border-radius: 8px;
+                    border: 1px solid var(--mdb-border-green);
+                    text-decoration: none;
+                    color: var(--mdb-green-secondary);
+                    font-weight: 700;
+                    font-size: 13px;
                 }
                 @media (max-width: 820px) {
                     .studio-mobile-back-btn {
@@ -126,6 +148,15 @@ export function CreatorStudioUploadChrome({
                             >
                                 {t("upload.podcastStudio")}
                             </button>
+                        ) : null}
+                    </div>
+                ) : null}
+
+                {canMixtapeStudio ? (
+                    <div className="mixtape-upload-entry" data-upload-mixtape-entry="true">
+                        <a href="/mixtape-studio" data-upload-mixtape-artist="true">Upload Artist Mixtape</a>
+                        {canDjStudio ? (
+                            <a href="/dj-studio" data-upload-mixtape-dj="true">Upload DJ / Sound System Mixtape</a>
                         ) : null}
                     </div>
                 ) : null}

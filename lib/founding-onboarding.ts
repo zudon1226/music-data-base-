@@ -1,5 +1,11 @@
 
-export const FOUNDING_ROLES = ["founding_artist", "founding_producer", "founding_podcaster"] as const;
+export const FOUNDING_ROLES = [
+    "founding_artist",
+    "founding_producer",
+    "founding_podcaster",
+    "founding_dj",
+    "founding_sound_system",
+] as const;
 export type FoundingRole = (typeof FOUNDING_ROLES)[number];
 
 export const FOUNDING_APPROVAL_STATUSES = ["pending", "approved", "rejected"] as const;
@@ -63,16 +69,22 @@ export function buildFoundingInviteLink(siteUrl: string, inviteCode: string) {
 
 export function foundingRoleLabel(role: FoundingRole) {
     if (role === "founding_podcaster") return "Founding Podcaster";
+    if (role === "founding_dj") return "Founding DJ";
+    if (role === "founding_sound_system") return "Founding Sound System";
     return role === "founding_producer" ? "Founding Producer" : "Founding Artist";
 }
 
 export function foundingRequestLabel(role: FoundingRole) {
     if (role === "founding_podcaster") return "Podcaster Request";
+    if (role === "founding_dj") return "DJ Request";
+    if (role === "founding_sound_system") return "Sound System Request";
     return role === "founding_producer" ? "Producer Request" : "Artist Request";
 }
 
 export function ordinaryCreatorRoleLabel(role: FoundingRole) {
     if (role === "founding_podcaster") return "Podcaster";
+    if (role === "founding_dj") return "DJ";
+    if (role === "founding_sound_system") return "Sound System";
     return role === "founding_producer" ? "Producer" : "Artist";
 }
 
@@ -87,7 +99,11 @@ export function hasExplicitFoundingDesignation(
         const clean = String(role || "").trim().toLowerCase();
         if (clean) tokens.add(clean);
     }
-    return tokens.has("founding_artist") || tokens.has("founding_producer") || tokens.has("founding_podcaster");
+    return tokens.has("founding_artist")
+        || tokens.has("founding_producer")
+        || tokens.has("founding_podcaster")
+        || tokens.has("founding_dj")
+        || tokens.has("founding_sound_system");
 }
 
 export function foundingStatusRoleLabel(
@@ -103,6 +119,7 @@ export function foundingStatusRoleLabel(
 
 export function foundingRoleDashboard(role: FoundingRole) {
     if (role === "founding_podcaster") return "Podcast Studio";
+    if (role === "founding_dj" || role === "founding_sound_system") return "DJ Studio";
     return role === "founding_producer" ? "Producer Dashboard" : "Artist Dashboard";
 }
 

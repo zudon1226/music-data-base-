@@ -27,6 +27,8 @@ export type NavCapabilityFlags = {
     canSales: boolean;
     canMyRingtones: boolean;
     canPersonalRingtones: boolean;
+    canMixtapeStudio: boolean;
+    canDjStudio: boolean;
 };
 
 export type ResolveNavCapabilitiesInput = {
@@ -81,6 +83,8 @@ function toNavFlags(
         canSales: resolved.canSales,
         canMyRingtones: resolved.canMyRingtones,
         canPersonalRingtones: resolved.canPersonalRingtones,
+        canMixtapeStudio: resolved.canMixtapeStudio,
+        canDjStudio: resolved.canDjStudio,
     };
 }
 
@@ -138,6 +142,8 @@ export function resolveNavCapabilities(input: ResolveNavCapabilitiesInput): NavC
             canSales: false,
             canMyRingtones: false,
             canPersonalRingtones: false,
+            canMixtapeStudio: false,
+            canDjStudio: false,
         };
     }
 

@@ -1,3 +1,5 @@
+export type MixtapeKind = "artist_multitrack" | "dj_continuous";
+
 export type MixtapeStatus = "draft" | "published" | "archived";
 export type MixtapeTrackStatus = "draft" | "processing" | "published" | "archived";
 export type MixtapeModerationState = "clear" | "takedown_pending" | "removed";
@@ -13,6 +15,7 @@ export type MixtapeCategory = {
 export type Mixtape = {
     id: string;
     userId: string;
+    mixtapeKind?: MixtapeKind;
     title: string;
     description: string;
     categoryId: string | null;
@@ -33,6 +36,13 @@ export type Mixtape = {
     updatedAt: string;
     creatorName?: string;
     trackCount?: number;
+    copyrightReviewStatus?: string;
+    allowPublicStreaming?: boolean;
+    djDisplayName?: string;
+    selectorDisplayName?: string;
+    soundSystemName?: string;
+    eventName?: string;
+    recordedAt?: string | null;
 };
 
 export type MixtapeTrack = {
@@ -142,6 +152,14 @@ export function mapMixtapeRow(row: Record<string, unknown>): Mixtape {
         updatedAt: text(row.updated_at),
         creatorName: text(row.creator_name),
         trackCount: numberOrNull(row.track_count) ?? undefined,
+        mixtapeKind: row.mixtape_kind === "dj_continuous" ? "dj_continuous" : "artist_multitrack",
+        copyrightReviewStatus: text(row.copyright_review_status),
+        allowPublicStreaming: row.allow_public_streaming !== false,
+        djDisplayName: text(row.dj_display_name),
+        selectorDisplayName: text(row.selector_display_name),
+        soundSystemName: text(row.sound_system_name),
+        eventName: text(row.event_name),
+        recordedAt: row.recorded_at ? text(row.recorded_at) : null,
     };
 }
 

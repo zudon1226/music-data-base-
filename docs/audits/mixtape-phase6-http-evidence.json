@@ -1,0 +1,249 @@
+{
+  "project": "mdb-mixtape-phase6",
+  "apiUrl": "http://127.0.0.1:55421",
+  "passed": 34,
+  "failed": 0,
+  "enforcementNotes": {
+    "priorSignedUrlHttpStatus": 200,
+    "signedUrlTtlSeconds": 3600,
+    "interpretation": "New playback requests are denied after takedown; already-issued storage URLs may succeed until TTL."
+  },
+  "records": [
+    {
+      "name": "creator gate artist create mixtape",
+      "ok": true,
+      "detail": {
+        "status": 201
+      }
+    },
+    {
+      "name": "creator gate dj create mixtape",
+      "ok": true,
+      "detail": {
+        "status": 201
+      }
+    },
+    {
+      "name": "creator gate listener create mixtape",
+      "ok": true,
+      "detail": {
+        "status": 403
+      }
+    },
+    {
+      "name": "creator gate producer create mixtape",
+      "ok": true,
+      "detail": {
+        "status": 201
+      }
+    },
+    {
+      "name": "creator gate artist_pro create mixtape",
+      "ok": true,
+      "detail": {
+        "status": 201
+      }
+    },
+    {
+      "name": "creator gate podcaster create mixtape",
+      "ok": true,
+      "detail": {
+        "status": 201
+      }
+    },
+    {
+      "name": "creator gate sound_system create mixtape",
+      "ok": true,
+      "detail": {
+        "status": 201
+      }
+    },
+    {
+      "name": "creator gate administrator create mixtape",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "artist mixtape created",
+      "ok": true,
+      "detail": {
+        "status": 201
+      }
+    },
+    {
+      "name": "artist prepare-track signed upload URL",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "storage PUT synthetic audio",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "artist save-track with producer credits",
+      "ok": true,
+      "detail": {
+        "status": 201
+      }
+    },
+    {
+      "name": "artist mixtape published",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "listener playback signed URL issued",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "playback signed URL fetch",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "cross-user upload denied",
+      "ok": true,
+      "detail": {
+        "status": 403
+      }
+    },
+    {
+      "name": "DJ continuous mixtape created",
+      "ok": true,
+      "detail": {
+        "status": 201
+      }
+    },
+    {
+      "name": "DJ prepare-continuous signed upload URL",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "DJ storage PUT continuous audio",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "DJ save-continuous mix metadata",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "DJ tracklist saved",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "DJ private continuous playback (owner draft)",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "DJ publish without clearance rejected",
+      "ok": true,
+      "detail": {
+        "status": 403
+      }
+    },
+    {
+      "name": "mock fingerprint completed",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "mock fingerprint does not clear DJ review",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "DJ synthetic fixture publish allowed",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "listener DJ continuous playback signed URL",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "copyright claim HTTP",
+      "ok": true,
+      "detail": {
+        "status": 201
+      }
+    },
+    {
+      "name": "DMCA notice HTTP",
+      "ok": true,
+      "detail": {
+        "status": 201
+      }
+    },
+    {
+      "name": "admin apply_takedown HTTP",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "DJ playback blocked after takedown (new signed URL)",
+      "ok": true,
+      "detail": {
+        "status": 404
+      }
+    },
+    {
+      "name": "prior signed URL after takedown (TTL limitation probe)",
+      "ok": true,
+      "detail": {
+        "httpStatus": 200,
+        "note": "Storage signed URLs may remain valid until expiry; API layer blocks new URLs."
+      }
+    },
+    {
+      "name": "unauthorized admin takedown denied",
+      "ok": true,
+      "detail": {
+        "status": 403
+      }
+    },
+    {
+      "name": "listener privilege escalation blocked by RLS",
+      "ok": true,
+      "detail": {
+        "error": "permission denied for table profiles"
+      }
+    }
+  ],
+  "timestamp": "2027-01-02T07:03:13.517Z"
+}

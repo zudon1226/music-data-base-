@@ -10,6 +10,11 @@ import {
     isIsolatedSupabaseBrowserE2EEnabled,
     isIsolatedSupabaseLoopbackDevelopmentEnabled,
     isIsolatedSupabaseServerE2EEnabled,
+    isMixtapePhase6IsolatedEnabled,
+    assertMixtapePhase6SupabaseUrl,
+    readMixtapePhase6ProjectId,
+    readConfiguredIsolatedPublicUrl,
+    resolveMixtapePhase6SupabaseUrl,
     readIsolatedPublicFlag,
     readIsolatedServerFlag,
 } from "./supabase-runtime-target";
@@ -31,7 +36,7 @@ export const MDB_SUPABASE_BROWSER_IDENTITY_PREVIEW_STAGING = "preview-staging";
 /** Deliberate server-side local staging (never implied by URL or public flag alone). */
 const LOCAL_STAGING_OPT_IN_ENV = "MDB_LOCAL_SUPABASE_STAGING";
 
-export type SupabaseRuntimeMode = "production" | "preview-staging";
+export type SupabaseRuntimeMode = "production" | "preview-staging" | "mixtape-phase6-isolated";
 
 export type SupabaseProjectSelection = {
     mode: SupabaseRuntimeMode;
@@ -351,6 +356,17 @@ function productionSelection(): SupabaseProjectSelection {
     };
 }
 
+function mixtapePhase6IsolatedSelection(): SupabaseProjectSelection {
+    const projectUrl = resolveMixtapePhase6SupabaseUrl();
+    const projectRef = readMixtapePhase6ProjectId();
+    return {
+        mode: "mixtape-phase6-isolated",
+        projectRef,
+        projectUrl,
+        storageUploadOrigin: projectUrl,
+    };
+}
+
 function previewStagingSelection(stagingRef: string): SupabaseProjectSelection {
     const projectUrl = `https://${stagingRef}.supabase.co`;
     return {
@@ -408,6 +424,11 @@ function assertPreviewStagingBrowserIdentity(configuredRef: string, normalizedUr
  * plus validated URL/anon JWT. Never reads server-only flags or service-role keys.
  */
 export function resolveBrowserSupabaseProjectSelection(): SupabaseProjectSelection {
+    if (isMixtapePhase6IsolatedEnabled()) {
+        const url = stripEnvQuotes(process.env.NEXT_PUBLIC_SUPABASE_URL || "");
+        assertMixtapePhase6SupabaseUrl(url, "NEXT_PUBLIC_SUPABASE_URL");
+        return mixtapePhase6IsolatedSelection();
+    }
     const { normalizedUrl, configuredRef } = readConfiguredSupabaseProjectRef();
     const browserIdentity = readBrowserBuildIdentity();
     if (browserIdentity === MDB_SUPABASE_BROWSER_IDENTITY_PRODUCTION) {
@@ -424,6 +445,15 @@ export function resolveBrowserSupabaseProjectSelection(): SupabaseProjectSelecti
 export function resolveServerSupabaseProjectSelection(): SupabaseProjectSelection {
     const tier = readSupabaseDeploymentTier();
     const { rawUrl, normalizedUrl, configuredRef } = readConfiguredSupabaseProjectRef();
+
+    if (isMixtapePhase6IsolatedEnabled()) {
+        const urlForAssert = normalizedUrl || rawUrl;
+        if (!urlForAssert) {
+            throw new Error("Mixtape Phase 6 requires NEXT_PUBLIC_SUPABASE_URL.");
+        }
+        assertMixtapePhase6SupabaseUrl(urlForAssert, "NEXT_PUBLIC_SUPABASE_URL");
+        return mixtapePhase6IsolatedSelection();
+    }
 
     if (tier === "production") {
         if (previewStagingFlagsComplete() || previewStagingFlagPartiallySet()) {
@@ -525,6 +555,10 @@ export function resolveSupabaseProjectSelection(): SupabaseProjectSelection {
 
 function resolveActiveSupabaseProjectUrl(): string {
     const inBrowser = isBrowserSupabaseRuntime();
+    if (isMixtapePhase6IsolatedEnabled()) {
+        assertMixtapePhase6SupabaseUrl(readConfiguredIsolatedPublicUrl(), "NEXT_PUBLIC_SUPABASE_URL");
+        return resolveMixtapePhase6SupabaseUrl();
+    }
     if (inBrowser) {
         if (isIsolatedSupabaseBrowserE2EEnabled()) {
             return ISOLATED_SUPABASE_URL;
@@ -539,6 +573,9 @@ function resolveActiveSupabaseProjectUrl(): string {
 }
 
 function isolatedSupabaseKeyGuardEnabled() {
+    if (isMixtapePhase6IsolatedEnabled()) {
+        return true;
+    }
     if (isBrowserSupabaseRuntime()) {
         return isIsolatedSupabaseBrowserE2EEnabled();
     }
@@ -602,6 +639,9 @@ function assertValidatedApiKeyFormat(key: string, keyName: string) {
             `${keyName} uses ${kind}, which cannot be validated against the staging project. Use legacy eyJ... JWT keys from the staging Supabase project.`,
         );
     }
+    if (selection.mode === "mixtape-phase6-isolated") {
+        return;
+    }
     if (selection.projectRef !== SUPABASE_PROJECT_REF || selection.mode !== "production") {
         throw new Error(
             `${keyName} uses ${kind}, which cannot be project-validated for "${selection.projectRef}". Use legacy eyJ... JWT keys.`,
@@ -657,8 +697,8 @@ export function readSupabaseLibraryApiKey() {
         if (serviceRoleKey.startsWith("eyJ")) {
             const meta = describeSupabaseApiKey(serviceRoleKey);
             if (meta.role === "service_role") {
-                const selectedRef = resolveSupabaseProjectSelection().projectRef;
-                if (meta.projectRef === selectedRef) {
+                const selection = resolveSupabaseProjectSelection();
+                if (selection.mode === "mixtape-phase6-isolated" || meta.projectRef === selection.projectRef) {
                     return serviceRoleKey;
                 }
             }
@@ -699,7 +739,11 @@ export function readSupabaseServiceRoleKey() {
     if (meta.role && meta.role !== "service_role") {
         throw new Error(`SUPABASE_SERVICE_ROLE_KEY must be the service_role JWT. Current JWT role: ${meta.role}.`);
     }
-    const selectedRef = resolveSupabaseProjectSelection().projectRef;
+    const selection = resolveSupabaseProjectSelection();
+    if (selection.mode === "mixtape-phase6-isolated") {
+        return sanitizeApiKey(serviceRoleKey);
+    }
+    const selectedRef = selection.projectRef;
     if (!meta.projectRef || meta.projectRef !== selectedRef) {
         throw new Error(
             meta.projectRef

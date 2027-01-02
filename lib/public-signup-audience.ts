@@ -8,7 +8,14 @@ import { normalizeSignupAccountType, type SignupAccountType } from "@/lib/signup
 
 export type SignupAudience = "listener" | "creator";
 
-export const CREATOR_SIGNUP_ACCOUNT_TYPES = ["artist", "producer", "artist_producer", "podcaster"] as const satisfies readonly SignupAccountType[];
+export const CREATOR_SIGNUP_ACCOUNT_TYPES = [
+    "artist",
+    "producer",
+    "artist_producer",
+    "podcaster",
+    "dj",
+    "sound_system",
+] as const satisfies readonly SignupAccountType[];
 
 export type CreatorSignupAccountType = (typeof CREATOR_SIGNUP_ACCOUNT_TYPES)[number];
 
@@ -17,6 +24,11 @@ export const CREATOR_SIGNUP_TYPE_DETAILS: Record<CreatorSignupAccountType, { lab
     producer: { label: "Producer", description: "Upload beats and instrumentals to your Producer studio." },
     artist_producer: { label: "Artist & Producer", description: "One account with both the Artist and Producer studios." },
     podcaster: { label: "Podcaster", description: "Publish audio and video podcasts once an admin approves your studio." },
+    dj: { label: "DJ", description: "Upload mixtapes and DJ performances once an admin approves your DJ Studio access." },
+    sound_system: {
+        label: "Sound System",
+        description: "Represent a sound system and publish authorized mixtapes once an admin approves your account.",
+    },
 };
 
 export const CREATOR_SIGNUP_STEPS = [
